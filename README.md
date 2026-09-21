@@ -21,6 +21,20 @@ Oznacza to, że nie zostały opublikowane takie rzeczy jak:
 
 Wyobraźmy sobie, że mObywatel jest wielkim kompleksem budowli, mieliśmy poznać sekrety tego kompleksu - zamiast tego dowiedzieliśmy się, jaka farba została użyta do pomalowania fasady obiektu.
 
+## Koszt publikacji
+
+Według Ministerstwa Cyfryzacji całkowity koszt przygotowania i udostępnienia kodu źródłowego „w obecnej formie" wyniósł **1 440 284,69 zł netto**.
+
+Kwota pochodzi z pisma Ministerstwa Cyfryzacji z dnia 12 maja 2026 r. (sygn. BM.WP.0122.34.2026), będącego odpowiedzią na wniosek o udostępnienie informacji publicznej z dnia 18 stycznia 2026 r. oraz ponaglenie z dnia 26 kwietnia 2026 r. Ministerstwo nie podało rozbicia kwoty na prace programistyczne, audyty i infrastrukturę, mimo że wniosek o takie rozbicie występował.
+
+W tym samym piśmie ministerstwo stwierdziło ponadto, że:
+- nie jest możliwe określenie, jaki procent całości kodu aplikacji (w liniach lub plikach) został udostępniony,
+- plik `ContentView.swift` (zawierający wyłącznie `Text("Hello, world!")`) nie jest kompilowany do wersji aplikacji udostępnianej użytkownikom końcowym i stanowi część design systemu,
+- kod zawierający rzeczywisty widok startowy aplikacji „nie stanowi informacji publicznej",
+- podstawą nadania licencji jest art. 15 ust. 3 ustawy o otwartych danych i ponownym wykorzystywaniu informacji sektora publicznego (przepis fakultatywny); licencja EUPL 1.2 była rozważana i została odrzucona.
+
+Omówienie odpowiedzi ministerstwa punkt po punkcie: [artykuł na LinkedIn](https://www.linkedin.com/pulse/1-440-28469-z%25C5%2582-za-hello-world-co-ministerstwo-na-pytanie-sawicki-ohuif/).
+
 ## Jak ściągnąć kod samemu
 
 | Skrypt                                                       | Działanie |

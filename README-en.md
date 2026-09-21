@@ -19,6 +19,20 @@ This means that things like these were not published:
 
 Imagine that mObywatel is a large building complex. We were supposed to learn the secrets of this complex, and instead, we have found out what kind of paint was used to paint the facade of the building...
 
+## Cost of the publication
+
+According to the Ministry of Digital Affairs, the total cost of preparing and publishing the source code "in its current form" was **PLN 1,440,284.69 net** (approx. EUR 340,000).
+
+The figure comes from the Ministry's letter of 12 May 2026 (ref. BM.WP.0122.34.2026), issued in response to a freedom of information request of 18 January 2026 and a follow-up of 26 April 2026. The Ministry did not provide a breakdown into development work, audits and infrastructure, although such a breakdown was requested.
+
+In the same letter the Ministry also stated that:
+- it is not possible to determine what percentage of the application's total code (in lines or files) has been published,
+- the file `ContentView.swift` (containing only `Text("Hello, world!")`) is not compiled into the version of the application shipped to end users and is part of the design system,
+- the code containing the application's actual start view "does not constitute public information",
+- the legal basis for licensing is Article 15(3) of the Act on open data and re-use of public sector information (a discretionary provision); the EUPL 1.2 licence was considered and rejected.
+
+A point-by-point discussion of the Ministry's response: [article on LinkedIn (in Polish)](https://www.linkedin.com/pulse/1-440-28469-z%25C5%2582-za-hello-world-co-ministerstwo-na-pytanie-sawicki-ohuif/).
+
 ## How to download the code yourself
 
 | Script | Action |
