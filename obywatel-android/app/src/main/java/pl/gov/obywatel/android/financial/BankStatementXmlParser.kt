@@ -10,6 +10,10 @@ import java.security.MessageDigest
 import java.time.LocalDate
 import java.util.Locale
 import org.xmlpull.v1.XmlPullParser
+import pl.gov.obywatel.android.DiagnosticComponent
+import pl.gov.obywatel.android.DiagnosticProtocol
+import pl.gov.obywatel.android.DiagnosticStage
+import pl.gov.obywatel.android.observeCommunication
 
 /**
  * Parser formatu XML iPKO account-history.
@@ -23,7 +27,12 @@ object BankStatementXmlParser {
         RegexOption.IGNORE_CASE
     )
 
-    fun parse(xml: String, accountScopeId: String): List<BankStatementEntry> {
+    fun parse(xml: String, accountScopeId: String): List<BankStatementEntry> =
+        observeCommunication(DiagnosticComponent.FINANCE, DiagnosticProtocol.LOCAL, DiagnosticStage.BANK_XML_PARSE) {
+            parseInternal(xml, accountScopeId)
+        }
+
+    private fun parseInternal(xml: String, accountScopeId: String): List<BankStatementEntry> {
         val normalizedAccountScopeId = accountScopeId.trim()
         require(normalizedAccountScopeId.matches(Regex("[A-Za-z0-9._-]{1,64}"))) {
             "Pseudonim rachunku musi mieć 1–64 znaki: litery ASCII, cyfry, kropka, myślnik lub podkreślenie."

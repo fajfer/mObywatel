@@ -15,15 +15,35 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import pl.gov.obywatel.android.DiagnosticComponent
+import pl.gov.obywatel.android.DiagnosticProtocol
+import pl.gov.obywatel.android.DiagnosticStage
+import pl.gov.obywatel.android.observeCommunication
+import pl.gov.obywatel.android.CommunicationObservation
+import pl.gov.obywatel.android.DiagnosticError
 
-internal class DictationFailure(message: String) : Exception(message)
+internal class DictationFailure(message: String, val category: DiagnosticError = DiagnosticError.OTHER) : Exception(message)
+
+internal fun dictationDiagnosticError(error: Int): DiagnosticError = when (error) {
+    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> DiagnosticError.PERMISSION
+    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> DiagnosticError.TIMEOUT
+    SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> DiagnosticError.CONFLICT
+    SpeechRecognizer.ERROR_TOO_MANY_REQUESTS -> DiagnosticError.RATE_LIMIT
+    SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE,
+    SpeechRecognizer.ERROR_AUDIO, SpeechRecognizer.ERROR_SERVER_DISCONNECTED -> DiagnosticError.SERVICE_UNAVAILABLE
+    SpeechRecognizer.ERROR_NO_MATCH -> DiagnosticError.PROTOCOL
+    else -> DiagnosticError.OTHER
+}
 
 internal fun hasOnDeviceDictation(context: Context): Boolean =
     Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
 
 @RequiresApi(Build.VERSION_CODES.S)
 internal suspend fun recognizeOnDevice(context: Context): String = withContext(Dispatchers.Main.immediate) {
-    val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+    val recognizer = observeCommunication(DiagnosticComponent.ASR, DiagnosticProtocol.LOCAL, DiagnosticStage.ASR_INIT) {
+        SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+    }
+    val observation = CommunicationObservation(DiagnosticComponent.ASR, DiagnosticProtocol.LOCAL, DiagnosticStage.ASR_RECOGNIZE)
     try {
         suspendCancellableCoroutine<String> { continuation ->
             recognizer.setRecognitionListener(object : RecognitionListener {
@@ -36,7 +56,7 @@ internal suspend fun recognizeOnDevice(context: Context): String = withContext(D
 
                 override fun onError(error: Int) {
                     if (!continuation.isActive) return
-                    continuation.resumeWithException(DictationFailure(dictationErrorMessage(error)))
+                    continuation.resumeWithException(DictationFailure(dictationErrorMessage(error), dictationDiagnosticError(error)))
                 }
 
                 override fun onReadyForSpeech(params: Bundle?) = Unit
@@ -52,9 +72,15 @@ internal suspend fun recognizeOnDevice(context: Context): String = withContext(D
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pl-PL")
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
             })
-        }
+        }.also { observation.success() }
+    } catch (failure: DictationFailure) {
+        observation.failure(failure.category)
+        throw failure
+    } catch (failure: Exception) {
+        observation.failed(failure)
+        throw failure
     } finally {
-        recognizer.destroy()
+        observeCommunication(DiagnosticComponent.ASR, DiagnosticProtocol.LOCAL, DiagnosticStage.ASR_RELEASE) { recognizer.destroy() }
     }
 }
 

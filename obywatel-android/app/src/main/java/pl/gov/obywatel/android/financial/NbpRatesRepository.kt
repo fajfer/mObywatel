@@ -14,6 +14,17 @@ import java.time.temporal.ChronoUnit
 import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONArray
 import org.json.JSONObject
+import pl.gov.obywatel.android.DiagnosticComponent
+import pl.gov.obywatel.android.DiagnosticProtocol
+import pl.gov.obywatel.android.DiagnosticStage
+import pl.gov.obywatel.android.observeCommunication
+import pl.gov.obywatel.android.AppDiagnostics
+import pl.gov.obywatel.android.DiagnosticBuffer
+import pl.gov.obywatel.android.DiagnosticLevel
+import pl.gov.obywatel.android.DiagnosticOutcome
+import pl.gov.obywatel.android.DiagnosticError
+import pl.gov.obywatel.android.CommunicationObservation
+import pl.gov.obywatel.android.communicationHttpError
 
 enum class NbpTable(val apiCode: String) { A("A"), B("B"), C("C") }
 
@@ -71,8 +82,17 @@ class UrlConnectionNbpTransport(
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty("User-Agent", "mObywatelska-2.0")
             val status = connection.responseCode
-            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            val statusError = if (status in 200..299) null else communicationHttpError(status) ?: DiagnosticError.HTTP_STATUS
+            AppDiagnostics.log.record(
+                if (statusError == null) DiagnosticLevel.DEBUG else DiagnosticLevel.ERROR,
+                DiagnosticComponent.FINANCE, DiagnosticProtocol.HTTPS, DiagnosticStage.NBP_HTTP_STATUS,
+                if (statusError == null) DiagnosticOutcome.OK else DiagnosticOutcome.ERROR,
+                error = statusError, httpStatus = status
+            )
+            val body = observeCommunication(DiagnosticComponent.FINANCE, DiagnosticProtocol.HTTPS, DiagnosticStage.NBP_BODY_READ) {
+                val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+                stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            }
             if (status !in 200..299) throw IOException("NBP API zwróciło HTTP $status.")
             return body
         } finally {
@@ -95,16 +115,31 @@ class NbpRatesRepository(
 ) {
     private data class CachedResponse(val body: String, val storedAt: Long)
     private val cache = ConcurrentHashMap<String, CachedResponse>()
+    internal var diagnosticLog: DiagnosticBuffer = AppDiagnostics.log
+
+    private fun cacheDecision(stage: DiagnosticStage) = diagnosticLog.record(DiagnosticLevel.DEBUG,
+        DiagnosticComponent.FINANCE, DiagnosticProtocol.LOCAL, stage, DiagnosticOutcome.OK)
+
+    private fun <T> parseObserved(block: () -> T): T {
+        val observation = CommunicationObservation(DiagnosticComponent.FINANCE, DiagnosticProtocol.LOCAL,
+            DiagnosticStage.NBP_PAYLOAD, diagnosticLog)
+        return try { block().also { observation.success() } }
+        catch (failure: Exception) {
+            if (failure is java.util.concurrent.CancellationException || failure is InterruptedException) observation.failed(failure)
+            else observation.failure(DiagnosticError.PROTOCOL)
+            throw failure
+        }
+    }
 
     fun latestTable(table: NbpTable): NbpRateTable =
-        parseTable(cachedResponse("latest-table-${table.apiCode}", latestTtl, historical = false) {
+        cachedResponse("latest-table-${table.apiCode}", latestTtl, historical = false) {
             transport.get("$BASE_URL/exchangerates/tables/${table.apiCode}?format=json")
-        })
+        }.let { payload -> parseObserved { parseTable(payload) } }
 
     fun tableForDate(table: NbpTable, date: LocalDate): NbpRateTable =
-        parseTable(cachedResponse("table-${table.apiCode}-$date", historicalTtl, historical = true) {
+        cachedResponse("table-${table.apiCode}-$date", historicalTtl, historical = true) {
             transport.get("$BASE_URL/exchangerates/tables/${table.apiCode}/$date?format=json")
-        })
+        }.let { payload -> parseObserved { parseTable(payload) } }
 
     /** Zwraca ostatnią opublikowaną tabelę nie późniejszą niż wskazany dzień. */
     fun tableOnOrBefore(table: NbpTable, requestedDate: LocalDate, lookbackDays: Long = 7): NbpRateTable {
@@ -119,9 +154,10 @@ class NbpRatesRepository(
             "Jedno zapytanie NBP może obejmować maksymalnie 93 dni."
         }
         val key = "range-${table.apiCode}-$start-$end"
-        return parseTables(cachedResponse(key, historicalTtl, historical = true) {
+        val payload = cachedResponse(key, historicalTtl, historical = true) {
             transport.get("$BASE_URL/exchangerates/tables/${table.apiCode}/$start/$end?format=json")
-        })
+        }
+        return parseObserved { parseTables(payload) }
     }
 
     /**
@@ -191,9 +227,11 @@ class NbpRatesRepository(
     }
 
     fun latestGoldPrice(): NbpGoldPrice =
-        parseGold(JSONArray(cachedResponse("latest-gold", latestTtl, historical = false) {
+        cachedResponse("latest-gold", latestTtl, historical = false) {
             transport.get("$BASE_URL/cenyzlota?format=json")
-        })).lastOrNull() ?: throw IOException("NBP nie zwróciło ceny złota.")
+        }.let { payload -> parseObserved {
+            parseGold(JSONArray(payload)).lastOrNull() ?: throw IOException("NBP nie zwróciło ceny złota.")
+        } }
 
     /** Cena z ostatniego dnia publikacji, gdy wskazany dzień przypada np. w weekend. */
     fun goldPriceOnOrBefore(requestedDate: LocalDate, lookbackDays: Long = 7): NbpGoldPrice {
@@ -208,9 +246,10 @@ class NbpRatesRepository(
             "Jedno zapytanie NBP może obejmować maksymalnie 93 dni."
         }
         val key = "gold-$start-$end"
-        return parseGold(JSONArray(cachedResponse(key, historicalTtl, historical = true) {
+        val payload = cachedResponse(key, historicalTtl, historical = true) {
             transport.get("$BASE_URL/cenyzlota/$start/$end?format=json")
-        }))
+        }
+        return parseObserved { parseGold(JSONArray(payload)) }
     }
 
     fun clearCache() {
@@ -226,6 +265,7 @@ class NbpRatesRepository(
     ): String {
         val memory = cache[key]
         if (memory != null && (historical || now() - memory.storedAt < ttl.toMillis())) {
+            cacheDecision(DiagnosticStage.NBP_CACHE_MEMORY_HIT)
             return memory.body
         }
 
@@ -233,10 +273,13 @@ class NbpRatesRepository(
         val disk = readDisk(file)
         if (disk != null && (historical || now() - disk.storedAt < ttl.toMillis())) {
             cache[key] = disk
+            cacheDecision(DiagnosticStage.NBP_CACHE_DISK_HIT)
             return disk.body
         }
 
-        val body = load()
+        cacheDecision(DiagnosticStage.NBP_CACHE_MISS)
+        val body = observeCommunication(DiagnosticComponent.FINANCE, DiagnosticProtocol.HTTPS,
+            DiagnosticStage.NBP_TRANSPORT, diagnosticLog) { load() }
         require(body.isNotBlank()) { "NBP zwróciło pustą odpowiedź." }
         val saved = CachedResponse(body, now())
         cache[key] = saved
@@ -252,22 +295,26 @@ class NbpRatesRepository(
     private fun readDisk(file: File?): CachedResponse? {
         if (file == null || !file.isFile) return null
         return runCatching {
-            val content = file.readText(Charsets.UTF_8)
-            val separator = content.indexOf('\n')
-            require(separator > 0)
-            CachedResponse(content.substring(separator + 1), content.substring(0, separator).toLong())
+            observeCommunication(DiagnosticComponent.FINANCE, DiagnosticProtocol.LOCAL, DiagnosticStage.NBP_CACHE_READ, diagnosticLog) {
+                val content = file.readText(Charsets.UTF_8)
+                val separator = content.indexOf('\n')
+                require(separator > 0)
+                CachedResponse(content.substring(separator + 1), content.substring(0, separator).toLong())
+            }
         }.getOrNull()
     }
 
     private fun writeDisk(file: File?, response: CachedResponse) {
         if (file == null) return
         runCatching {
+            observeCommunication(DiagnosticComponent.FINANCE, DiagnosticProtocol.LOCAL, DiagnosticStage.NBP_CACHE_WRITE, diagnosticLog) {
             file.parentFile?.mkdirs()
             val temporary = File(file.parentFile, file.name + ".tmp")
             temporary.writeText("${response.storedAt}\n${response.body}", Charsets.UTF_8)
             if (!temporary.renameTo(file)) {
                 file.writeText("${response.storedAt}\n${response.body}", Charsets.UTF_8)
                 temporary.delete()
+            }
             }
         }
     }
