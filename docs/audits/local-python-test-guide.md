@@ -20,3 +20,18 @@ python3 -m unittest discover -s tests -p 'test_neutral_help_*.py' -q
 | `test_neutral_help_*.py` | Statyczną strukturę i reguły CSS w [samodzielnej Pomocy DEMO](fixtures/neutral-help-accordion.html). |
 
 Po każdym poleceniu sprawdź zarówno `Ran … tests`, jak i `OK`. Jeśli wynik zawiera `skipped=…`, zapisz tę liczbę oddzielnie: pominięty test nie potwierdza zachowania. Użyj `-v` zamiast `-q`, aby zobaczyć, które testy pominięto i dlaczego. Jeśli liczba testów wynosi zero, najpierw sprawdź katalog i wzorzec nazwy. W raporcie podaj sprawdzony commit, uruchomione grupy, liczbę testów i stan CI osobno. Testy DEMO nie potwierdzają renderowania w przeglądarce, nawigacji z czytnikiem ekranu ani zachowania aplikacji Android.
+
+## Ponowna próba pojedynczego testu
+
+Skopiuj z raportu nazwę pliku i testu. Użyj dokładnej nazwy pliku
+w `-p` i charakterystycznej części nazwy testu w `-k`, na przykład:
+
+```sh
+python3 -m unittest discover -s tests -p 'test_neutral_help_keyboard_defaults.py' -k initial_focus -v
+```
+
+Sprawdź, czy wynik wymienia oczekiwany test i czy licznik wynosi jeden.
+Przy `Ran 0 tests` popraw filtr; samo `OK` bez wykonanego testu nie
+rozstrzyga problemu. Gdy pojedyncza próba przejdzie, uruchom ponownie całą
+jej grupę z tabeli, żeby sprawdzić, czy poprawka nie wpłynęła na inne
+próby. Wynik jednego testu i wynik całej grupy zapisz oddzielnie.
