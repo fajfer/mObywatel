@@ -2701,7 +2701,7 @@ internal fun UnifiedCredentialCard(
             }
         }
         Text(
-            DocumentProvenance.LOCAL_PREVIEW_NOTICE,
+            DEFAULT_PREVIEW_BOTTOM_CAPTION,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
             color = MaterialTheme.colorScheme.onSurface,
             style = MaterialTheme.typography.bodySmall,
