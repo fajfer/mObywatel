@@ -34,7 +34,7 @@ class DiagnosticExportFormatsTest {
     @Test fun jsonRoundTripPreservesTypedFieldsNullsAndCanonicalReport() {
         val root = JSONObject(export(DiagnosticExportFormat.JSON))
         val decoded = JSONObject(root.toString())
-        assertEquals(1, decoded.getInt("version"))
+        assertEquals(2, decoded.getInt("version"))
         assertEquals("VISIBLE", decoded.getString("scope"))
         assertEquals(2, decoded.getInt("eventCount"))
         assertEquals(3L, decoded.getLong("eventBufferEvictions"))
@@ -53,6 +53,19 @@ class DiagnosticExportFormatsTest {
         assertEquals(5L, b.getLong("operationId"))
         assertEquals("TIMEOUT", b.getString("error"))
         assertEquals(second.reportLine(), b.getString("reportLine"))
+    }
+
+    @Test fun newMetricsHaveTypedJsonAndSeparateCsvColumns() {
+        val record = first.copy(component = DiagnosticComponent.AI, stage = DiagnosticStage.LLM_TOKEN_GENERATION,
+            llmMetrics = DiagnosticLlmMetrics(8, 200, 30))
+        val data = snapshot.copy(events = listOf(record))
+        val json = JSONObject(String(encodeDiagnosticExport(data, DiagnosticExportFormat.JSON), Charsets.UTF_8))
+        val metrics = json.getJSONArray("events").getJSONObject(0).getJSONObject("llmMetrics")
+        assertEquals(8, metrics.getInt("outputTokens"))
+        assertEquals(30, metrics.getInt("firstTokenMillis"))
+        val csv = String(encodeDiagnosticExport(data, DiagnosticExportFormat.CSV), Charsets.UTF_8)
+        assertTrue(csv.contains("\"first_native_token_ms\""))
+        assertTrue(csv.contains("\"8\",\"200\",\"30\""))
     }
 
     @Test fun csvQuotesAndNeutralizesSpreadsheetFormulas() {
