@@ -20,6 +20,7 @@ internal data class DiagnosticHistoryUiState(
     val enabled: Boolean = false,
     val busy: Boolean = false,
     val failed: Boolean = false,
+    val cleared: Boolean = false,
     val events: List<StoredDiagnosticEvent> = emptyList(),
     val discardedByRetention: Long = 0
 )
@@ -110,7 +111,7 @@ internal object DiagnosticHistoryRuntime {
             token = null
             withContext(Dispatchers.IO) { coordinator.clear(true) }
             afterSequence = latestDiagnosticSequence(log.state.value)
-            mutable.value = DiagnosticHistoryUiState()
+            mutable.value = DiagnosticHistoryUiState(cleared = true)
         }
     }
 
