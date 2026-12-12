@@ -220,19 +220,47 @@ jobs:
         with:
           api-level: '26'
       - name: Check native boundary on the minimum Android API
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 26
-          target: google_apis
-          arch: x86_64
-          profile: pixel_2
-          force-avd-creation: false
-          emulator-boot-timeout: 600
-          disable-linux-hw-accel: false
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot-save
-          script: |
-            python3 scripts/android_ci_instrumentation.py --target-apk "$RUNNER_TEMP/shared-android-apks/app-debug.apk" --test-apk "$RUNNER_TEMP/shared-android-apks/app-test.apk" --runner pl.gov.obywatel.android.prototype.test/androidx.test.runner.AndroidJUnitRunner --class-filter pl.gov.obywatel.android.ai.assistant.data.LlamaNativeSmokeTest --report "$RUNNER_TEMP/instrumentation/native.txt" --timeout 1200 || { adb logcat -d -v threadtime | tail -n 300 || true; exit 1; }
+        shell: bash
+        env:
+          ANDROID_SERIAL: emulator-5554
+          ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL: '5'
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          image='system-images;android-26;google_apis;x86_64'
+          sdkmanager --install emulator "$image"
+          echo no | avdmanager create avd --force --name native-api26-ci --package "$image" --device pixel_2
+          mkdir -p "$RUNNER_TEMP/instrumentation"
+          # Own the emulator process and its output rather than waiting on the
+          # emulator action's shutdown promise, which can hang after passing tests.
+          "$sdk/emulator/emulator" -avd native-api26-ci -port 5554 -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot >"$RUNNER_TEMP/instrumentation/native-emulator.log" 2>&1 &
+          emulator_pid=$!
+          cleanup() {
+            local rc=$?
+            trap - EXIT
+            timeout -k 2s 8s adb -s "$ANDROID_SERIAL" emu kill || true
+            for i in {1..10}; do
+              kill -0 "$emulator_pid" 2>/dev/null || break
+              sleep 1
+            done
+            if kill -0 "$emulator_pid" 2>/dev/null; then
+              echo "::warning::Emulator shutdown timed out; terminating owned process"
+              kill -KILL "$emulator_pid" 2>/dev/null || true
+            fi
+            wait "$emulator_pid" 2>/dev/null || true
+            exit "$rc"
+          }
+          trap cleanup EXIT
+          trap 'exit 143' TERM
+          trap 'exit 130' INT
+          timeout -k 5s 600s bash -c '
+            adb wait-for-device
+            until [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" == 1 ]]; do sleep 2; done
+          '
+          for key in window_animation_scale transition_animation_scale animator_duration_scale; do
+            adb shell settings put global "$key" 0
+          done
+          python3 scripts/android_ci_instrumentation.py --target-apk "$RUNNER_TEMP/shared-android-apks/app-debug.apk" --test-apk "$RUNNER_TEMP/shared-android-apks/app-test.apk" --runner pl.gov.obywatel.android.prototype.test/androidx.test.runner.AndroidJUnitRunner --class-filter pl.gov.obywatel.android.ai.assistant.data.LlamaNativeSmokeTest --report "$RUNNER_TEMP/instrumentation/native.txt" --timeout 1200 || { timeout -k 2s 15s adb logcat -d -v threadtime | tail -n 300 || true; exit 1; }
       - name: Archive native API 26 reports
         if: always()
         uses: actions/upload-artifact@v4
