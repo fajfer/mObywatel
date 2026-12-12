@@ -50,6 +50,7 @@ internal fun AppDiagnosticsPanel() {
         }
         Text("Zmniejszenie pojemności usuwa najstarsze komunikaty. Nie wpływa na zwykłą skrzynkę.", style = MaterialTheme.typography.bodySmall)
         Text("CHATGPT: uruchomienie aplikacji, przekazanie do Androida i lokalna walidacja odpowiedzi. Wynik OK nie potwierdza sesji ani zdalnego wykonania.", style = MaterialTheme.typography.bodySmall)
+        DiagnosticSystemAlertSettings(state.level)
         ServiceConnectivityDiagnosticsPanel()
         Text("HTTPS: DNS / TCP / TLS / żądanie / odpowiedź. Numer operation łączy zdarzenia jednego wywołania HTTPS lub początek i wynik obserwowanego etapu. OK transportu nie potwierdza logowania ani poprawności danych.", style = MaterialTheme.typography.bodySmall)
         Text("Filtry widoku", style = MaterialTheme.typography.titleSmall)

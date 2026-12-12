@@ -19,10 +19,12 @@ import okhttp3.Response
  * A pooled connection may have no DNS/TCP/TLS events. Transport OK is not authorization. */
 internal class IntegrationNetworkEvents(
     private val component: DiagnosticComponent,
-    private val log: DiagnosticBuffer = AppDiagnostics.log
+    private val log: DiagnosticBuffer = AppDiagnostics.log,
+    private val connections: DiagnosticConnectionObservation = DiagnosticConnectionObservation()
 ) : EventListener() {
     private val operation = DiagnosticOperationIds.next()
     private val started = linkedMapOf<DiagnosticStage, Long>()
+    private var connectCompleted = false
     private fun start(stage: DiagnosticStage) {
         synchronized(started) {
             if (started.containsKey(stage)) return
@@ -61,15 +63,24 @@ internal class IntegrationNetworkEvents(
     override fun secureConnectEnd(call: Call, handshake: Handshake?) =
         end(DiagnosticStage.TLS_HANDSHAKE, call)
     override fun connectEnd(call: Call, inetSocketAddress: InetSocketAddress, proxy: Proxy, protocol: Protocol?) =
-        end(DiagnosticStage.TCP_CONNECT, call)
+        synchronized(started) {
+            connectCompleted = true
+            end(DiagnosticStage.TCP_CONNECT, call)
+        }
     override fun connectFailed(call: Call, inetSocketAddress: InetSocketAddress, proxy: Proxy,
         protocol: Protocol?, ioe: IOException) {
         end(DiagnosticStage.TLS_HANDSHAKE, call, ioe)
         end(DiagnosticStage.TCP_CONNECT, call, ioe)
     }
     override fun connectionAcquired(call: Call, connection: Connection) {
-        log.record(DiagnosticLevel.DEBUG, component, DiagnosticProtocol.HTTPS,
-            DiagnosticStage.HTTP_CONNECTION_ACQUIRED, DiagnosticOutcome.OK, operationId = operation)
+        synchronized(started) {
+            val observed = connections.previouslyObserved(connection)
+            log.record(DiagnosticLevel.DEBUG, component, DiagnosticProtocol.HTTPS,
+                DiagnosticStage.HTTP_CONNECTION_ACQUIRED, DiagnosticOutcome.OK, operationId = operation)
+            log.record(DiagnosticLevel.DEBUG, component, DiagnosticProtocol.HTTPS,
+                diagnosticConnectionStage(observed, connectCompleted), DiagnosticOutcome.OK, operationId = operation)
+            connectCompleted = false
+        }
     }
 
     override fun requestHeadersStart(call: Call) = start(DiagnosticStage.HTTP_REQUEST_HEADERS)
@@ -97,7 +108,9 @@ internal class IntegrationNetworkEvents(
     }
 
     companion object {
-        fun factory(component: DiagnosticComponent, log: DiagnosticBuffer = AppDiagnostics.log): Factory =
-            Factory { IntegrationNetworkEvents(component, log) }
+        fun factory(component: DiagnosticComponent, log: DiagnosticBuffer = AppDiagnostics.log): Factory {
+            val connections = DiagnosticConnectionObservation()
+            return Factory { IntegrationNetworkEvents(component, log, connections) }
+        }
     }
 }
