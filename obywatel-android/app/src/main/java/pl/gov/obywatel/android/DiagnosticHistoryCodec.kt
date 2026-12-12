@@ -25,7 +25,10 @@ internal data class StoredDiagnosticEvent(
     val elapsedMillis: Long?,
     val error: DiagnosticError?,
     val httpStatus: Int?,
-    val operationId: Long?
+    val operationId: Long?,
+    val network: DiagnosticNetworkSnapshot? = null,
+    val llmMetrics: DiagnosticLlmMetrics? = null,
+    val memorySample: DiagnosticMemorySample? = null
 ) {
     init {
         require(identity.sequence > 0 && timestampMillis >= 0)
@@ -34,15 +37,19 @@ internal data class StoredDiagnosticEvent(
         require(elapsedMillis == null || elapsedMillis >= 0)
         require(httpStatus == null || httpStatus in 100..599)
         require(operationId == null || operationId > 0)
+        require(network == null || (component == DiagnosticComponent.APP && stage in setOf(DiagnosticStage.NETWORK_OBSERVATION, DiagnosticStage.NETWORK_TRANSPORT_CHANGE) && outcome == DiagnosticOutcome.OK))
+        require(llmMetrics == null || (component == DiagnosticComponent.AI && stage == DiagnosticStage.LLM_TOKEN_GENERATION && outcome == DiagnosticOutcome.OK))
+        require(memorySample == null || (component == DiagnosticComponent.APP && stage == DiagnosticStage.APP_MEMORY_SAMPLE && outcome == DiagnosticOutcome.OK))
     }
     val operationIdentity: Pair<UUID, Long>? get() = operationId?.let { identity.sessionId to it }
 }
 
-/** Explicit allowlist; no serialized report text, nested metadata, or user content. */
+/** Explicit allowlist; only approved typed metrics, no report text or user content. */
 internal fun historicalDiagnosticEvent(sessionId: UUID, event: DiagnosticEvent) = StoredDiagnosticEvent(
     DiagnosticHistoryIdentity(sessionId, event.sequence), event.timestampMillis,
     event.level, event.component, event.protocol, event.stage, event.outcome,
-    event.auth, event.port, event.elapsedMillis, event.error, event.httpStatus, event.operationId
+    event.auth, event.port, event.elapsedMillis, event.error, event.httpStatus, event.operationId,
+    event.network?.copy(transports = event.network.transports.toSet()), event.llmMetrics, event.memorySample
 )
 
 internal fun mergeDiagnosticHistory(vararg snapshots: List<StoredDiagnosticEvent>): List<StoredDiagnosticEvent> {
@@ -64,9 +71,10 @@ internal data class DiagnosticHistorySnapshot(
 
 internal object DiagnosticHistoryCodec {
     const val MAX_EVENTS = 2000
-    private const val VERSION = 1
-    private val fields = setOf("session", "sequence", "timestamp", "level", "component",
+    private const val VERSION = 2
+    private val version1Fields = setOf("session", "sequence", "timestamp", "level", "component",
         "protocol", "stage", "outcome", "auth", "port", "elapsed", "error", "http", "operation")
+    private val version2Fields = version1Fields + setOf("network", "llmMetrics", "memorySample")
 
     fun encode(events: List<StoredDiagnosticEvent>): ByteArray =
         encodeSnapshot(DiagnosticHistorySnapshot(events.maxOfOrNull { it.timestampMillis } ?: 0L, events))
@@ -90,6 +98,9 @@ internal object DiagnosticHistoryCodec {
                 put("error", e.error?.name ?: JSONObject.NULL)
                 put("http", e.httpStatus ?: JSONObject.NULL)
                 put("operation", e.operationId ?: JSONObject.NULL)
+                put("network", e.network?.let(DiagnosticMetricJson::network) ?: JSONObject.NULL)
+                put("llmMetrics", e.llmMetrics?.let(DiagnosticMetricJson::llm) ?: JSONObject.NULL)
+                put("memorySample", e.memorySample?.let(DiagnosticMetricJson::memory) ?: JSONObject.NULL)
             })
         }
         val bytes = JSONObject().put("version", VERSION).put("observedAt", snapshot.observedAtMillis)
@@ -113,12 +124,13 @@ internal object DiagnosticHistoryCodec {
         val root = tokener.nextValue() as? JSONObject ?: error("Invalid diagnostic history")
         require(tokener.nextClean().code == 0)
         require(root.keys().asSequence().toSet() == setOf("version", "observedAt", "events"))
-        require(integer(root, "version") == VERSION.toLong())
+        val version = integer(root, "version")
+        require(version == 1L || version == VERSION.toLong())
         val rows = root.get("events") as? JSONArray ?: error("Invalid diagnostic history events")
         require(rows.length() <= MAX_EVENTS)
         val events = mergeDiagnosticHistory((0 until rows.length()).map { index ->
             val row = rows.get(index) as? JSONObject ?: error("Invalid diagnostic history event")
-            require(row.keys().asSequence().toSet() == fields)
+            require(row.keys().asSequence().toSet() == if (version == 1L) version1Fields else version2Fields)
             val sessionText = string(row, "session")
             val session = UUID.fromString(sessionText)
             require(session.toString() == sessionText)
@@ -135,11 +147,18 @@ internal object DiagnosticHistoryCodec {
                 optionalLong(row, "elapsed"),
                 if (row.isNull("error")) null else DiagnosticError.valueOf(string(row, "error")),
                 optionalInt(row, "http", 100..599),
-                optionalLong(row, "operation")
+                optionalLong(row, "operation"),
+                optionalObject(row, "network")?.let(DiagnosticMetricJson::readNetwork),
+                optionalObject(row, "llmMetrics")?.let(DiagnosticMetricJson::readLlm),
+                optionalObject(row, "memorySample")?.let(DiagnosticMetricJson::readMemory)
             )
         })
         return DiagnosticHistorySnapshot(integer(root, "observedAt"), events)
     }
+
+    private fun optionalObject(row: JSONObject, field: String): JSONObject? =
+        if (!row.has(field) || row.isNull(field)) null else row.get(field) as? JSONObject
+            ?: error("Invalid diagnostic metric object")
 
     private fun string(row: JSONObject, field: String): String =
         row.get(field) as? String ?: error("Invalid diagnostic history string")
