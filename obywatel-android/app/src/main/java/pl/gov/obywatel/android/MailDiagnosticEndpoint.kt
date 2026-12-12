@@ -26,3 +26,19 @@ internal fun mailDiagnosticEndpoint(account: MailAccountConfig, outgoing: Boolea
     }
     return MailDiagnosticEndpoint(protocol, auth, port)
 }
+
+/** Report only a typed stage and its outcome, never the returned folder or attachment data. */
+internal fun <T> observeMailData(
+    account: MailAccountConfig,
+    stage: DiagnosticStage,
+    log: DiagnosticBuffer = AppDiagnostics.log,
+    block: () -> T
+): T = observeCommunication(DiagnosticComponent.MAIL, mailDiagnosticEndpoint(account).protocol, stage, log, block)
+
+internal fun recordMailAttachmentLimit(
+    account: MailAccountConfig,
+    log: DiagnosticBuffer = AppDiagnostics.log
+) {
+    log.record(DiagnosticLevel.ERROR, DiagnosticComponent.MAIL, mailDiagnosticEndpoint(account).protocol,
+        DiagnosticStage.MAIL_ATTACHMENT_LIMIT, DiagnosticOutcome.ERROR, error = DiagnosticError.CONFIGURATION)
+}
