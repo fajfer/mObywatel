@@ -20,21 +20,26 @@ internal class MlKitMedicalTranslationProvider(private val context: Context) : M
 
     override suspend fun translate(text: String, sourceLanguage: String, targetLanguage: String): String {
         if (text.isBlank()) return text
-        val source = mlKitLanguageCode(sourceLanguage)
-        val target = mlKitLanguageCode(targetLanguage)
-        require(source != target) { "Source and target languages must differ." }
-        val translator = Translation.getClient(
+        val (source, target) = observeMedicalStage(DiagnosticStage.MEDICAL_TRANSLATION_INIT) {
+            val source = mlKitLanguageCode(sourceLanguage)
+            val target = mlKitLanguageCode(targetLanguage)
+            require(source != target) { "Source and target languages must differ." }
+            source to target
+        }
+        val translator = observeMedicalStage(DiagnosticStage.MEDICAL_TRANSLATION_INIT) { Translation.getClient(
             TranslatorOptions.Builder()
                 .setSourceLanguage(source)
                 .setTargetLanguage(target)
                 .build()
-        )
+        ) }
         return try {
             listOf(source, target).distinct().forEach { language ->
                 val model = TranslateRemoteModel.Builder(language).build()
-                val downloaded = RemoteModelManager.getInstance()
-                    .getDownloadedModels(TranslateRemoteModel::class.java).await()
-                    .any { it.language == language }
+                val downloaded = observeMedicalStage(DiagnosticStage.MEDICAL_TRANSLATION_MODEL_CHECK) {
+                    RemoteModelManager.getInstance()
+                        .getDownloadedModels(TranslateRemoteModel::class.java).await()
+                        .any { it.language == language }
+                }
                 if (!downloaded) {
                     check(MedicalTranslationModelSettings.automaticDownload(context)) {
                         "Brak pobranego modelu językowego. Pobierz modele języków źródłowego i docelowego w Więcej → Ustawienia → Języki i tłumaczenia."
@@ -42,12 +47,14 @@ internal class MlKitMedicalTranslationProvider(private val context: Context) : M
                     val conditions = DownloadConditions.Builder().apply {
                         if (MedicalTranslationModelSettings.wifiOnly(context)) requireWifi()
                     }.build()
-                    RemoteModelManager.getInstance().download(model, conditions).await()
+                    observeCommunication(DiagnosticComponent.MEDICAL, DiagnosticProtocol.NONE, DiagnosticStage.MEDICAL_TRANSLATION_MODEL_DOWNLOAD) {
+                        RemoteModelManager.getInstance().download(model, conditions).await()
+                    }
                 }
             }
-            translator.translate(text).await()
+            observeMedicalStage(DiagnosticStage.MEDICAL_TRANSLATE) { translator.translate(text).await() }
         } finally {
-            translator.close()
+            observeMedicalStage(DiagnosticStage.MEDICAL_TRANSLATION_RELEASE) { translator.close() }
         }
     }
 }

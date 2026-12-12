@@ -271,12 +271,21 @@ private object MedicalHistoryStore {
 
     fun load(context: Context): List<MedicalHistoryEntry> = runCatching {
         val file = File(context.noBackupFilesDir, FILE_NAME)
-        if (!file.exists()) return emptyList()
-        val bytes = file.readBytes()
-        require(bytes.size > 12) { "Uszkodzony zaszyfrowany plik archiwum." }
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
-        val root = JSONObject(String(cipher.doFinal(bytes.copyOfRange(12, bytes.size)), Charsets.UTF_8))
+        if (!file.exists()) {
+            recordMedicalArchiveAbsent()
+            return emptyList()
+        }
+        val bytes = observeMedicalStage(DiagnosticStage.MEDICAL_ARCHIVE_READ) { file.readBytes() }
+        val secret = observeMedicalStage(DiagnosticStage.MEDICAL_KEY_ACCESS) { key() }
+        val plain = observeMedicalStage(DiagnosticStage.MEDICAL_ARCHIVE_DECRYPT) {
+            require(bytes.size > 12) { "Uszkodzony zaszyfrowany plik archiwum." }
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, secret, GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
+            cipher.doFinal(bytes.copyOfRange(12, bytes.size))
+        }
+        try {
+            observeMedicalStage(DiagnosticStage.MEDICAL_ARCHIVE_DECODE) {
+                val root = JSONObject(String(plain, Charsets.UTF_8))
         val array = root.optJSONArray("entries") ?: JSONArray()
         (0 until array.length()).map { i ->
             val item = array.getJSONObject(i)
@@ -287,9 +296,12 @@ private object MedicalHistoryStore {
                 physician = item.optString("physician"), notes = item.optString("notes"),
                 images = (0 until images.length()).map { images.getString(it) })
         }
+            }
+        } finally { plain.fill(0) }
     }.getOrElse { emptyList() }
 
     fun save(context: Context, entries: List<MedicalHistoryEntry>) {
+        val plain = observeMedicalStage(DiagnosticStage.MEDICAL_ARCHIVE_SERIALIZE) {
         val array = JSONArray()
         entries.forEach { entry ->
             val images = JSONArray()
@@ -298,15 +310,24 @@ private object MedicalHistoryStore {
                 .put("diagnosis", entry.diagnosis).put("facility", entry.facility)
                 .put("physician", entry.physician).put("notes", entry.notes).put("images", images))
         }
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key())
-        val encrypted = cipher.iv + cipher.doFinal(JSONObject().put("entries", array).toString().toByteArray(Charsets.UTF_8))
-        val target = File(context.noBackupFilesDir, FILE_NAME)
-        val temporary = File(context.noBackupFilesDir, "$FILE_NAME.tmp")
-        temporary.writeBytes(encrypted)
-        if (!temporary.renameTo(target)) {
-            temporary.copyTo(target, overwrite = true)
-            temporary.delete()
+            JSONObject().put("entries", array).toString().toByteArray(Charsets.UTF_8)
+        }
+        val encrypted = try {
+            val secret = observeMedicalStage(DiagnosticStage.MEDICAL_KEY_ACCESS) { key() }
+            observeMedicalStage(DiagnosticStage.MEDICAL_ARCHIVE_ENCRYPT) {
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.ENCRYPT_MODE, secret)
+                cipher.iv + cipher.doFinal(plain)
+            }
+        } finally { plain.fill(0) }
+        observeMedicalStage(DiagnosticStage.MEDICAL_ARCHIVE_WRITE) {
+            val target = File(context.noBackupFilesDir, FILE_NAME)
+            val temporary = File(context.noBackupFilesDir, "$FILE_NAME.tmp")
+            temporary.writeBytes(encrypted)
+            if (!temporary.renameTo(target)) {
+                temporary.copyTo(target, overwrite = true)
+                temporary.delete()
+            }
         }
     }
 
@@ -324,10 +345,11 @@ private object MedicalHistoryStore {
     }
 
     fun importArchive(context: Context, raw: String) {
+        val imported = observeMedicalStage(DiagnosticStage.MEDICAL_IMPORT_VALIDATE) {
         val root = JSONObject(raw)
         require(root.optInt("version") == 1) { "Nieobsługiwana wersja historii medycznej." }
         val array = root.optJSONArray("entries") ?: JSONArray()
-        val imported = (0 until array.length()).map { i ->
+        (0 until array.length()).map { i ->
             val item = array.getJSONObject(i)
             val images = item.optJSONArray("images") ?: JSONArray()
             MedicalHistoryEntry(
@@ -337,6 +359,7 @@ private object MedicalHistoryStore {
                 physician = item.optString("physician"), notes = item.optString("notes"),
                 images = (0 until images.length()).map { images.getString(it) }
             )
+        }
         }
         val merged = load(context).associateBy { it.id }.toMutableMap()
         imported.forEach { merged[it.id] = it }
