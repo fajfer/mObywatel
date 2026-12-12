@@ -87,6 +87,16 @@ internal fun AppDiagnosticsPanel() {
                     style = MaterialTheme.typography.bodySmall)
             }
             if (summaries.isEmpty()) Text("Brak danych do podsumowania.", style = MaterialTheme.typography.bodySmall)
+            val operationSummaries = remember(filtered) { summarizeDiagnosticOperations(filtered) }
+            Text("Grupy operacji według modułu i identyfikatora", style = MaterialTheme.typography.titleSmall)
+            Text("Grupy mogą zawierać jednocześnie OK, ERROR i CANCELLED. Sam START nie dowodzi trwania operacji. Filtry i limit bufora mogą ukryć część etapów.",
+                style = MaterialTheme.typography.bodySmall)
+            operationSummaries.forEach { item ->
+                Text("${item.component.name}: grupy ${item.groups} · z OK ${item.groupsWithOk} · z ERROR ${item.groupsWithError} · z CANCELLED ${item.groupsWithCancellation}",
+                    style = MaterialTheme.typography.bodySmall)
+                Text("Tylko START: ${item.startOnlyGroups} · zdarzenia bez identyfikatora: ${item.uncorrelatedEvents}",
+                    style = MaterialTheme.typography.bodySmall)
+            }
         }
         OutlinedButton(modifier = Modifier.fillMaxWidth(), enabled = state.events.isNotEmpty(), onClick = {
             clipboard.setText(AnnotatedString(log.report()))
