@@ -55,6 +55,42 @@ class DiagnosticNotificationFeedTest {
         assertEquals(2, diagnosticNotificationEvents(log.state.value, includeVerbose = true).size)
     }
 
+    @Test fun verboseFloodCannotEvictDebugAndErrorNotifications() {
+        val log = DiagnosticBuffer(capacity = 2, notificationCapacity = 4).apply {
+            setLevel(DiagnosticLevel.VERBOSE)
+        }
+        record(log, DiagnosticLevel.DEBUG, DiagnosticComponent.MAIL)
+        record(log, DiagnosticLevel.ERROR, DiagnosticComponent.CARDDAV)
+        repeat(20) { record(log, DiagnosticLevel.VERBOSE, DiagnosticComponent.APP) }
+        val state = log.state.value
+        assertTrue(state.events.all { it.level == DiagnosticLevel.VERBOSE })
+        assertEquals(2, diagnosticNotificationEvents(state).size)
+        assertEquals(4, diagnosticNotificationEvents(state, includeVerbose = true).size)
+        assertEquals(0L, state.evictedNotificationEvents)
+        assertEquals(20L, state.evictedEvents)
+        repeat(3) { record(log, DiagnosticLevel.DEBUG, DiagnosticComponent.AI) }
+        assertEquals(4, diagnosticNotificationEvents(log.state.value).size)
+        assertEquals(1L, log.state.value.evictedNotificationEvents)
+        log.clear()
+        assertTrue(log.state.value.notificationEvents.isEmpty())
+        assertEquals(0L, log.state.value.evictedNotificationEvents)
+    }
+
+    @Test fun recordingWithoutAnOpenScreenRetainsEveryAcceptedResultWithinCapacity() {
+        val log = DiagnosticBuffer(capacity = 2, notificationCapacity = 100).apply {
+            setLevel(DiagnosticLevel.DEBUG)
+        }
+        val workers = (1..4).map {
+            Thread { repeat(20) { record(log, DiagnosticLevel.DEBUG, DiagnosticComponent.NOTIFICATIONS) } }
+                .apply { start() }
+        }
+        workers.forEach { it.join() }
+        val events = diagnosticNotificationEvents(log.state.value)
+        assertEquals(80, events.size)
+        assertEquals(80, events.map { it.sequence }.distinct().size)
+        assertEquals(0L, log.state.value.evictedNotificationEvents)
+    }
+
     @Test fun disablingAndClearingNeverProduceNotificationsOrMutateLog() {
         val log = DiagnosticBuffer(2).apply { setLevel(DiagnosticLevel.DEBUG) }
         repeat(3) { record(log, DiagnosticLevel.DEBUG, DiagnosticComponent.MAIL) }

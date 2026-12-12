@@ -27,11 +27,10 @@ internal fun diagnosticNotificationEvents(
 ): List<DiagnosticEvent> =
     if (!developerDiagnosticsEnabled(state.level)) emptyList()
     else filterDiagnosticEvents(
-        state.events.filter {
-            it.level == DiagnosticLevel.DEBUG || it.level == DiagnosticLevel.ERROR ||
-                (includeVerbose && state.level == DiagnosticLevel.VERBOSE && it.level == DiagnosticLevel.VERBOSE)
-        }, component = component, level = level, outcome = outcome
-    ).asReversed()
+        (state.notificationEvents + if (includeVerbose && state.level == DiagnosticLevel.VERBOSE)
+            state.events.filter { it.level == DiagnosticLevel.VERBOSE } else emptyList()),
+        component = component, level = level, outcome = outcome
+    ).sortedByDescending { it.sequence }
 
 @Composable
 internal fun DiagnosticNotificationFeed(log: DiagnosticBuffer = AppDiagnostics.log) {
@@ -52,12 +51,12 @@ internal fun DiagnosticNotificationFeed(log: DiagnosticBuffer = AppDiagnostics.l
     Column(Modifier.fillMaxWidth().testTag("developer-notification-feed"),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Powiadomienia diagnostyczne", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text("Tryb programisty — DEBUG i ERROR, wszystkie moduły. Lokalny rejestr bieżącej sesji (do 300 zdarzeń); nie są to wiadomości zewnętrzne ani przypomnienia. Restart procesu usuwa historię.",
+        Text("Tryb programisty — DEBUG i ERROR, wszystkie moduły. Osobny bufor do 1000 komunikatów DEBUG/ERROR bieżącej sesji, także z pracy w tle w głównym procesie. VERBOSE nie wypiera tych komunikatów. Restart procesu usuwa historię.",
             style = MaterialTheme.typography.bodySmall)
         Text("DEBUG: ${entries.count { it.level == DiagnosticLevel.DEBUG }} · ERROR: ${entries.count { it.level == DiagnosticLevel.ERROR }}",
             style = MaterialTheme.typography.bodySmall)
-        if (state.evictedEvents > 0) Text(
-            "Limit rejestru: usunięto ${state.evictedEvents} starszych zdarzeń (wszystkie poziomy). Raport nie jest pełną historią.",
+        if (state.evictedNotificationEvents > 0) Text(
+            "Limit powiadomień: usunięto ${state.evictedNotificationEvents} starszych DEBUG/ERROR. Raport nie jest pełną historią.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         if (state.level == DiagnosticLevel.VERBOSE) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
