@@ -24,15 +24,36 @@ internal fun diagnosticNotificationEvents(
     component: DiagnosticComponent? = null,
     level: DiagnosticLevel? = null,
     outcome: DiagnosticOutcome? = null,
-    unreadOnly: Boolean = false
+    unreadOnly: Boolean = false,
+    protocol: DiagnosticProtocol? = null,
+    stage: DiagnosticStage? = null,
+    error: DiagnosticError? = null,
+    query: String = "",
+    sort: NotificationDiagnosticSort = NotificationDiagnosticSort.NEWEST
 ): List<DiagnosticEvent> =
     if (!developerDiagnosticsEnabled(state.level)) emptyList()
     else filterDiagnosticEvents(
         (state.notificationEvents + if (includeVerbose && state.level == DiagnosticLevel.VERBOSE)
             state.events.filter { it.level == DiagnosticLevel.VERBOSE } else emptyList()),
-        component = component, level = level, outcome = outcome
+        component = component, level = level, outcome = outcome, stage = stage
     ).filter { !unreadOnly || (it.level != DiagnosticLevel.VERBOSE && it.sequence > state.acknowledgedNotificationSequence) }
-        .sortedByDescending { it.sequence }
+        .filter { (protocol == null || it.protocol == protocol) && (error == null || it.error == error) }
+        .filter { query.isBlank() || it.reportLine().contains(query.trim(), ignoreCase = true) }
+        .sortedWith(when (sort) {
+            NotificationDiagnosticSort.NEWEST -> compareByDescending<DiagnosticEvent> { it.sequence }
+            NotificationDiagnosticSort.OLDEST -> compareBy<DiagnosticEvent> { it.sequence }
+            NotificationDiagnosticSort.IMPORTANCE -> compareBy<DiagnosticEvent> { it.level.ordinal }.thenByDescending { it.sequence }
+            NotificationDiagnosticSort.MODULE -> compareBy<DiagnosticEvent> { it.component.name }.thenByDescending { it.sequence }
+        })
+
+internal enum class NotificationDiagnosticSort(val label: String) {
+    NEWEST("Najnowsze"), OLDEST("Najstarsze"), IMPORTANCE("Ważność"), MODULE("Moduł")
+}
+
+internal fun unreadDiagnosticCount(state: DiagnosticState): Int =
+    if (!developerDiagnosticsEnabled(state.level)) 0 else state.notificationEvents.count {
+        it.sequence > state.acknowledgedNotificationSequence
+    }
 
 @Composable
 internal fun DiagnosticNotificationFeed(log: DiagnosticBuffer = AppDiagnostics.log) {
@@ -45,18 +66,25 @@ internal fun DiagnosticNotificationFeed(log: DiagnosticBuffer = AppDiagnostics.l
     var outcome by remember { mutableStateOf<DiagnosticOutcome?>(null) }
     var unreadOnly by remember { mutableStateOf(false) }
     var limit by remember { mutableIntStateOf(30) }
+    var advanced by remember { mutableStateOf(false) }
+    var protocol by remember { mutableStateOf<DiagnosticProtocol?>(null) }
+    var stage by remember { mutableStateOf<DiagnosticStage?>(null) }
+    var error by remember { mutableStateOf<DiagnosticError?>(null) }
+    var query by remember { mutableStateOf("") }
+    var sort by remember { mutableStateOf(NotificationDiagnosticSort.NEWEST) }
     val verboseVisible = includeVerbose && state.level == DiagnosticLevel.VERBOSE
     val entries = remember(state, verboseVisible) { diagnosticNotificationEvents(state, verboseVisible) }
     val effectiveLevel = selectedLevel.takeUnless { it == DiagnosticLevel.VERBOSE && !verboseVisible }
-    val visible = remember(state, verboseVisible, component, effectiveLevel, outcome, unreadOnly) {
-        diagnosticNotificationEvents(state, verboseVisible, component, effectiveLevel, outcome, unreadOnly)
+    val visible = remember(state, verboseVisible, component, effectiveLevel, outcome, unreadOnly, protocol, stage, error, query, sort) {
+        diagnosticNotificationEvents(state, verboseVisible, component, effectiveLevel, outcome, unreadOnly,
+            protocol, stage, error, query, sort)
     }
     val unread = remember(state) { diagnosticNotificationEvents(state, unreadOnly = true) }
     val allNotifications = remember(state) { diagnosticNotificationEvents(state) }
     Column(Modifier.fillMaxWidth().testTag("developer-notification-feed"),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Powiadomienia diagnostyczne", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text("Tryb programisty — DEBUG i ERROR, wszystkie moduły. Osobny bufor do 1000 komunikatów DEBUG/ERROR bieżącej sesji, także z pracy w tle w głównym procesie. VERBOSE nie wypiera tych komunikatów. Restart procesu usuwa historię.",
+        Text("Tryb programisty — DEBUG i ERROR, wszystkie moduły. Osobny bufor do ${state.notificationCapacity} komunikatów DEBUG/ERROR bieżącej sesji, także z pracy w tle w głównym procesie. VERBOSE nie wypiera tych komunikatów. Restart procesu usuwa historię.",
             style = MaterialTheme.typography.bodySmall)
         Text("DEBUG: ${entries.count { it.level == DiagnosticLevel.DEBUG }} · ERROR: ${entries.count { it.level == DiagnosticLevel.ERROR }}",
             style = MaterialTheme.typography.bodySmall)
@@ -88,12 +116,25 @@ internal fun DiagnosticNotificationFeed(log: DiagnosticBuffer = AppDiagnostics.l
             { it.name }, "notification-level-filter") { selectedLevel = it; limit = 30 }
         DiagnosticFilterMenu("Wynik", outcome, DiagnosticOutcome.entries.toList(), { it.name },
             "notification-outcome-filter") { outcome = it; limit = 30 }
+        TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Ukryj dodatkowe filtry" else "Dodatkowe filtry i sortowanie") }
+        if (advanced) {
+            DiagnosticFilterMenu("Protokół", protocol, DiagnosticProtocol.entries.toList(), { it.name },
+                "notification-protocol-filter") { protocol = it; limit = 30 }
+            DiagnosticFilterMenu("Etap", stage, DiagnosticStage.entries.toList(), { it.name },
+                "notification-stage-filter") { stage = it; limit = 30 }
+            DiagnosticFilterMenu("Kategoria błędu", error, DiagnosticError.entries.toList(), { it.name },
+                "notification-error-filter") { error = it; limit = 30 }
+            OutlinedTextField(value = query, onValueChange = { query = it.take(128); limit = 30 },
+                label = { Text("Szukaj w raporcie") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("notification-search"))
+            DiagnosticFilterMenu("Sortowanie", sort, NotificationDiagnosticSort.entries.toList(), { it.label },
+                "notification-sort") { sort = it ?: NotificationDiagnosticSort.NEWEST; limit = 30 }
+        }
         Text("Widoczne: ${visible.size} / ${entries.size}", style = MaterialTheme.typography.bodySmall)
-        TextButton(onClick = { component = null; selectedLevel = null; outcome = null; includeVerbose = false; unreadOnly = false; limit = 30 }) {
+        TextButton(onClick = { component = null; selectedLevel = null; outcome = null; includeVerbose = false; unreadOnly = false; protocol = null; stage = null; error = null; query = ""; sort = NotificationDiagnosticSort.NEWEST; limit = 30 }) {
             Text("Przywróć wszystkie DEBUG i ERROR")
         }
         OutlinedButton(enabled = visible.isNotEmpty(), modifier = Modifier.fillMaxWidth(), onClick = {
-            clipboard.setText(AnnotatedString(diagnosticReport(visible.asReversed())))
+            clipboard.setText(AnnotatedString(diagnosticReport(visible.sortedBy { it.sequence })))
         }) { Text("Kopiuj powiadomienia diagnostyczne (${visible.size})") }
         OutlinedButton(enabled = allNotifications.isNotEmpty(), modifier = Modifier.fillMaxWidth(), onClick = {
             clipboard.setText(AnnotatedString(diagnosticReport(allNotifications.asReversed())))

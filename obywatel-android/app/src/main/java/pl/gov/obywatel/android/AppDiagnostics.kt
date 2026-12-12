@@ -61,18 +61,27 @@ internal data class DiagnosticState(
     val evictedEvents: Long = 0,
     val notificationEvents: List<DiagnosticEvent> = events.filter { it.level == DiagnosticLevel.DEBUG || it.level == DiagnosticLevel.ERROR },
     val evictedNotificationEvents: Long = 0,
-    val acknowledgedNotificationSequence: Long = 0
+    val acknowledgedNotificationSequence: Long = 0,
+    val notificationCapacity: Int = 1000
 )
 
 /** Process-local, bounded, thread-safe diagnostic buffer. Never writes to logcat or network. */
-internal class DiagnosticBuffer(private val capacity: Int = 300, private val notificationCapacity: Int = capacity) {
-    init { require(capacity in 1..1000); require(notificationCapacity in 1..1000) }
+internal class DiagnosticBuffer(private val capacity: Int = 300, notificationCapacity: Int = capacity) {
+    init { require(capacity in 1..1000); require(notificationCapacity in 1..2000) }
     private var sequence = 0L
-    private val mutable = MutableStateFlow(DiagnosticState())
+    private val mutable = MutableStateFlow(DiagnosticState(notificationCapacity = notificationCapacity))
     val state: StateFlow<DiagnosticState> = mutable.asStateFlow()
 
     @Synchronized fun setLevel(level: DiagnosticLevel) {
         mutable.value = mutable.value.copy(level = level)
+    }
+
+    @Synchronized fun setNotificationCapacity(value: Int) {
+        require(value in 1..2000)
+        val current = mutable.value
+        val retained = current.notificationEvents.takeLast(value)
+        mutable.value = current.copy(notificationCapacity = value, notificationEvents = retained,
+            evictedNotificationEvents = current.evictedNotificationEvents + (current.notificationEvents.size - retained.size))
     }
 
     @Synchronized fun clear() {
@@ -118,10 +127,10 @@ internal class DiagnosticBuffer(private val capacity: Int = 300, private val not
         // Record at the producer, including workers without an active screen. VERBOSE cannot evict DEBUG/ERROR.
         mutable.value = current.copy(events = (current.events + event).takeLast(capacity),
             evictedEvents = current.evictedEvents + if (current.events.size >= capacity) 1L else 0L,
-            notificationEvents = if (forNotification) (current.notificationEvents + event).takeLast(notificationCapacity)
+            notificationEvents = if (forNotification) (current.notificationEvents + event).takeLast(current.notificationCapacity)
                 else current.notificationEvents,
             evictedNotificationEvents = current.evictedNotificationEvents +
-                if (forNotification && current.notificationEvents.size >= notificationCapacity) 1L else 0L)
+                if (forNotification && current.notificationEvents.size >= current.notificationCapacity) 1L else 0L)
     }
 
     fun report(): String = state.value.events.joinToString("\n") { it.reportLine() }
