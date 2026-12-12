@@ -18,6 +18,10 @@ import com.tom_roush.pdfbox.text.PDFTextStripper
 import com.tom_roush.pdfbox.text.TextPosition
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import pl.gov.obywatel.android.DiagnosticComponent
+import pl.gov.obywatel.android.DiagnosticProtocol
+import pl.gov.obywatel.android.DiagnosticStage
+import pl.gov.obywatel.android.observeCommunication
 
 /**
  * Reads the PDF text layer and page image XObjects before raster OCR.
@@ -37,10 +41,11 @@ internal class PdfNativeLayerExtractor(
     fun extract(uri: Uri, displayName: String?): EditableDocument {
         require(uri.scheme == "content") { "PDF musi pochodzić z importu SAF." }
         PDFBoxResourceLoader.init(appContext)
-        val descriptor = contentResolver.openInputStream(uri)
-            ?: throw IOException("Nie można otworzyć źródłowego PDF.")
+        val descriptor = observeCommunication(DiagnosticComponent.PDF, DiagnosticProtocol.LOCAL, DiagnosticStage.PDF_OPEN) {
+            contentResolver.openInputStream(uri) ?: throw IOException("Nie można otworzyć źródłowego PDF.")
+        }
         descriptor.use { input ->
-            PDDocument.load(input).use { pdf ->
+            observeCommunication(DiagnosticComponent.PDF, DiagnosticProtocol.LOCAL, DiagnosticStage.PDF_OPEN) { PDDocument.load(input) }.use { pdf ->
                 require(!pdf.isEncrypted) { "Zaszyfrowany PDF wymaga wcześniejszego odblokowania." }
                 var totalExtractedImageBytes = 0L
                 val pages = pdf.pages.mapIndexed { index, page ->
@@ -66,7 +71,7 @@ internal class PdfNativeLayerExtractor(
                         endPage = pageNumber
                         sortByPosition = true
                     }
-                    textStripper.getText(pdf)
+                    observeCommunication(DiagnosticComponent.PDF, DiagnosticProtocol.LOCAL, DiagnosticStage.PDF_TEXT_LAYER) { textStripper.getText(pdf) }
 
                     val blocks = mutableListOf<DocumentBlock>()
                     blocks += textStripper.blocks
@@ -119,7 +124,7 @@ internal class PdfNativeLayerExtractor(
                         )
                         order++
                     }
-                    imageScanner.processPage(page)
+                    observeCommunication(DiagnosticComponent.PDF, DiagnosticProtocol.LOCAL, DiagnosticStage.PDF_IMAGE_LAYER) { imageScanner.processPage(page) }
 
                     EditablePage(
                         number = pageNumber,

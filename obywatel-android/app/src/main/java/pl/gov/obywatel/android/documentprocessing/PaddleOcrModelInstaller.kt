@@ -16,6 +16,10 @@ import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import pl.gov.obywatel.android.DiagnosticComponent
+import pl.gov.obywatel.android.DiagnosticProtocol
+import pl.gov.obywatel.android.DiagnosticStage
+import pl.gov.obywatel.android.observeCommunication
 
 /**
  * Installs the optional PP-OCRv6 small model into app-private storage.
@@ -38,6 +42,10 @@ internal class PaddleOcrModelInstaller(
     )
 
     suspend fun install(): InstalledModels = withContext(Dispatchers.IO) {
+        observeCommunication(DiagnosticComponent.OCR, DiagnosticProtocol.LOCAL, DiagnosticStage.OCR_MODEL_INSTALL) { installModels() }
+    }
+
+    private fun installModels(): InstalledModels {
         if (!modelDirectory.exists() && !modelDirectory.mkdirs()) {
             error("Nie można utworzyć katalogu modeli OCR.")
         }
@@ -57,7 +65,7 @@ internal class PaddleOcrModelInstaller(
             RECOGNITION_CONFIG_URL,
             File(modelDirectory, "recognition.yml")
         )
-        InstalledModels(detection, recognition, config)
+        return InstalledModels(detection, recognition, config)
     }
 
     suspend fun installedModels(): InstalledModels? = withContext(Dispatchers.IO) {
@@ -73,6 +81,7 @@ internal class PaddleOcrModelInstaller(
     suspend fun createRecognizer(): PaddleOcrTextRecognizerEngine = withContext(Dispatchers.IO) {
         val models = installedModels()
             ?: throw IllegalStateException("Najpierw pobierz i zainstaluj modele PP-OCRv6.")
+        observeCommunication(DiagnosticComponent.OCR, DiagnosticProtocol.LOCAL, DiagnosticStage.OCR_MODEL_INIT) {
         check(OpenCVUtils.init(modelContext)) { "Nie udało się uruchomić biblioteki OpenCV." }
         val sdk = PaddleOCR.createFromFiles(
             context = modelContext,
@@ -88,6 +97,7 @@ internal class PaddleOcrModelInstaller(
             recConfigFile = models.recognitionConfig
         )
         PaddleOcrTextRecognizerEngine(sdk)
+        }
     }
 
     private val modelContext: Context = context.applicationContext

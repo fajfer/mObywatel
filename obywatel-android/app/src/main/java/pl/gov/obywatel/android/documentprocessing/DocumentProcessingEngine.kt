@@ -3,6 +3,13 @@
 
 package pl.gov.obywatel.android.documentprocessing
 
+import pl.gov.obywatel.android.AppDiagnostics
+import pl.gov.obywatel.android.DiagnosticBuffer
+import pl.gov.obywatel.android.DiagnosticComponent
+import pl.gov.obywatel.android.DiagnosticProtocol
+import pl.gov.obywatel.android.DiagnosticStage
+import pl.gov.obywatel.android.observeCommunication
+
 /**
  * Coordinates provider-neutral processing steps. Providers are injected so the
  * pipeline can be tested without Android, ML Kit, ZXing or a camera.
@@ -18,14 +25,18 @@ internal class DocumentProcessingEngine(
     private val translator: TextTranslator? = null,
     private val providerName: String = "document-processing-engine",
     private val onDevice: Boolean = true,
-    private val clock: () -> Long = System::currentTimeMillis
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val diagnosticLog: DiagnosticBuffer = AppDiagnostics.log
 ) {
     suspend fun process(
         request: ProcessingRequest,
         input: ProcessingInput
     ): ProcessingResult {
-        require(input.source == request.source) {
-            "Wejście nie odpowiada źródłu wskazanemu w żądaniu."
+        val protocol = if (onDevice) DiagnosticProtocol.LOCAL else DiagnosticProtocol.NONE
+        observeCommunication(DiagnosticComponent.OCR, protocol, DiagnosticStage.DOCUMENT_INPUT_VALIDATION, diagnosticLog) {
+            require(input.source == request.source) {
+                "Wejście nie odpowiada źródłu wskazanemu w żądaniu."
+            }
         }
 
         val needsText = request.operations.any {
@@ -34,29 +45,39 @@ internal class DocumentProcessingEngine(
                 it == ProcessingOperation.TRANSLATION
         }
         val ocr = if (needsText) {
-            requireNotNull(textRecognizer) { "Brak dostawcy OCR." }.recognize(input)
+            observeCommunication(DiagnosticComponent.OCR, protocol, DiagnosticStage.OCR_RECOGNITION, diagnosticLog) {
+                requireNotNull(textRecognizer) { "Brak dostawcy OCR." }.recognize(input)
+            }
         } else null
 
         val barcodes = if (ProcessingOperation.BARCODE_RECOGNITION in request.operations) {
-            requireNotNull(barcodeReader) { "Brak dostawcy odczytu kodów." }.read(input)
+            observeCommunication(DiagnosticComponent.OCR, protocol, DiagnosticStage.BARCODE_RECOGNITION, diagnosticLog) {
+                requireNotNull(barcodeReader) { "Brak dostawcy odczytu kodów." }.read(input)
+            }
         } else emptyList()
 
         val fields = if (ProcessingOperation.FIELD_EXTRACTION in request.operations) {
-            requireNotNull(fieldExtractor) { "Brak ekstraktora pól." }
-                .extract(requireNotNull(ocr), request.documentTypeHint)
+            observeCommunication(DiagnosticComponent.OCR, protocol, DiagnosticStage.FIELD_EXTRACTION, diagnosticLog) {
+                requireNotNull(fieldExtractor) { "Brak ekstraktora pól." }
+                    .extract(requireNotNull(ocr), request.documentTypeHint)
+            }
         } else emptyList()
 
         val validations = if (ProcessingOperation.FIELD_VALIDATION in request.operations) {
-            requireNotNull(fieldValidator) { "Brak walidatora pól." }
-                .validate(fields, request.documentTypeHint)
+            observeCommunication(DiagnosticComponent.OCR, protocol, DiagnosticStage.FIELD_VALIDATION, diagnosticLog) {
+                requireNotNull(fieldValidator) { "Brak walidatora pól." }
+                    .validate(fields, request.documentTypeHint)
+            }
         } else emptyList()
 
         val translation = if (ProcessingOperation.TRANSLATION in request.operations) {
-            requireNotNull(translator) { "Brak dostawcy tłumaczenia." }.translate(
-                text = requireNotNull(ocr).text,
-                sourceLanguage = request.sourceLanguage,
-                targetLanguage = requireNotNull(request.targetLanguage)
-            )
+            observeCommunication(DiagnosticComponent.OCR, protocol, DiagnosticStage.DOCUMENT_TRANSLATION, diagnosticLog) {
+                requireNotNull(translator) { "Brak dostawcy tłumaczenia." }.translate(
+                    text = requireNotNull(ocr).text,
+                    sourceLanguage = request.sourceLanguage,
+                    targetLanguage = requireNotNull(request.targetLanguage)
+                )
+            }
         } else null
 
         return ProcessingResult(

@@ -12,6 +12,10 @@ import android.os.ParcelFileDescriptor
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import pl.gov.obywatel.android.DocumentImageRecognition
+import pl.gov.obywatel.android.DiagnosticComponent
+import pl.gov.obywatel.android.DiagnosticProtocol
+import pl.gov.obywatel.android.DiagnosticStage
+import pl.gov.obywatel.android.observeCommunication
 import kotlin.math.min
 
 /** Result for one PDF page; a failed page does not discard successful pages. */
@@ -52,11 +56,13 @@ internal class ImportedPdfDocumentProcessor(
         require(uri.scheme == "content") { "PDF musi pochodzić z istniejącego importu SAF." }
         require(!pageNumbers.isEmpty()) { "Nie wybrano stron do rozpoznania." }
 
-        val descriptor = contentResolver.openFileDescriptor(uri, "r")
-            ?: error("Nie można otworzyć pliku PDF. Sprawdź dostęp do zaimportowanego dokumentu.")
+        val descriptor = observeCommunication(DiagnosticComponent.PDF, DiagnosticProtocol.LOCAL, DiagnosticStage.PDF_OPEN) {
+            contentResolver.openFileDescriptor(uri, "r")
+                ?: error("Nie można otworzyć pliku PDF. Sprawdź dostęp do zaimportowanego dokumentu.")
+        }
         descriptor.use { pfd ->
             val renderer = try {
-                PdfRenderer(pfd)
+                observeCommunication(DiagnosticComponent.PDF, DiagnosticProtocol.LOCAL, DiagnosticStage.PDF_OPEN) { PdfRenderer(pfd) }
             } catch (failure: Exception) {
                 throw IllegalArgumentException(
                     "Nie można otworzyć PDF. Plik może być uszkodzony, zaszyfrowany hasłem lub niedostępny.",
@@ -79,8 +85,10 @@ internal class ImportedPdfDocumentProcessor(
                                 dimensions.first, dimensions.second, Bitmap.Config.ARGB_8888
                             )
                             try {
-                                bitmap.eraseColor(Color.WHITE)
-                                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                observeCommunication(DiagnosticComponent.PDF, DiagnosticProtocol.LOCAL, DiagnosticStage.PDF_RENDER) {
+                                    bitmap.eraseColor(Color.WHITE)
+                                    page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                }
                                 val source = DocumentSourceDescriptor(
                                     id = "${uri}#page=${pageIndex + 1}",
                                     mimeType = "application/pdf",

@@ -8,6 +8,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import pl.gov.obywatel.android.DiagnosticBuffer
+import pl.gov.obywatel.android.DiagnosticLevel
+import pl.gov.obywatel.android.DiagnosticStage
+import pl.gov.obywatel.android.DiagnosticOutcome
 
 class DocumentProcessingEngineTest {
     private val source = DocumentSourceDescriptor("fixture:image", "image/png")
@@ -89,6 +93,41 @@ class DocumentProcessingEngineTest {
         assertEquals("tekst źródłowy", translatedInput)
         assertEquals("en", target)
         assertEquals("translated", result.translation?.translatedText)
+    }
+
+    @Test
+    fun logsOnlyExecutedStagesAndNeverRecognizedText() = runBlocking {
+        val log = DiagnosticBuffer().apply { setLevel(DiagnosticLevel.DEBUG) }
+        val engine = DocumentProcessingEngine(
+            textRecognizer = TextRecognizerEngine { OcrText("private-ocr-fixture") },
+            fieldExtractor = DocumentFieldExtractor { _, _ -> error("private-extraction-fixture") },
+            diagnosticLog = log
+        )
+        val result = runCatching {
+            engine.process(ProcessingRequest(source, setOf(ProcessingOperation.FIELD_EXTRACTION)), Input(source))
+        }
+        assertTrue(result.isFailure)
+        assertEquals(listOf(DiagnosticStage.DOCUMENT_INPUT_VALIDATION, DiagnosticStage.OCR_RECOGNITION,
+            DiagnosticStage.FIELD_EXTRACTION), log.state.value.events.map { it.stage })
+        assertEquals(listOf(DiagnosticOutcome.OK, DiagnosticOutcome.OK, DiagnosticOutcome.ERROR),
+            log.state.value.events.map { it.outcome })
+        assertTrue(!log.report().contains("private"))
+        assertTrue(!log.report().contains("fixture:image"))
+    }
+
+    @Test
+    fun cancelledOcrIsNotReportedAsFailure() = runBlocking {
+        val log = DiagnosticBuffer().apply { setLevel(DiagnosticLevel.DEBUG) }
+        val engine = DocumentProcessingEngine(
+            textRecognizer = TextRecognizerEngine { throw kotlinx.coroutines.CancellationException("private") },
+            diagnosticLog = log
+        )
+        val result = runCatching {
+            engine.process(ProcessingRequest(source, setOf(ProcessingOperation.OCR)), Input(source))
+        }
+        assertTrue(result.isFailure)
+        assertEquals(DiagnosticOutcome.CANCELLED, log.state.value.events.last().outcome)
+        assertTrue(!log.report().contains("private"))
     }
 
     @Test
