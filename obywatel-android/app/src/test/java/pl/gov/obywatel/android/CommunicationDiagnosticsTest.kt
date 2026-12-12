@@ -34,6 +34,34 @@ class CommunicationDiagnosticsTest {
         assertFalse(log.report().contains(secret))
     }
 
+    @Test fun payloadFailureIsDistinctFromHttpAndCredentials() {
+        val log = DiagnosticBuffer().apply { setLevel(DiagnosticLevel.DEBUG) }
+        val failure = IllegalArgumentException("private-payload")
+        assertSame(failure, runCatching {
+            observeServicePayload(DiagnosticComponent.NEXTCLOUD, log) { throw failure }
+        }.exceptionOrNull())
+        assertEquals(DiagnosticStage.API_PAYLOAD_VALIDATION, log.state.value.events.single().stage)
+        assertEquals(DiagnosticError.PROTOCOL, log.state.value.events.single().error)
+        assertFalse(log.report().contains("private-payload"))
+        assertEquals(7, observeServicePayload(DiagnosticComponent.CARDDAV, log) { 7 })
+        assertEquals(DiagnosticOutcome.OK, log.state.value.events.last().outcome)
+    }
+
+    @Test fun payloadCancellationRemainsCancellation() {
+        val log = DiagnosticBuffer().apply { setLevel(DiagnosticLevel.DEBUG) }
+        val cancelled = java.util.concurrent.CancellationException("private")
+        assertSame(cancelled, runCatching {
+            observeServicePayload(DiagnosticComponent.CARDDAV, log) { throw cancelled }
+        }.exceptionOrNull())
+        assertEquals(DiagnosticOutcome.CANCELLED, log.state.value.events.single().outcome)
+    }
+
+    @Test fun conflictIsNotClassifiedAsBadCredentials() {
+        assertEquals(DiagnosticError.CONFLICT, communicationHttpError(409))
+        assertEquals(DiagnosticError.CONFLICT, communicationHttpError(412))
+        assertEquals(DiagnosticError.CONFLICT, diagnosticError(MailCardDavConflict()))
+    }
+
     @Test fun httpStatusCategoriesDistinguishCommonServiceFailures() {
         assertEquals(DiagnosticError.AUTHENTICATION, communicationHttpError(401))
         assertEquals(DiagnosticError.PERMISSION, communicationHttpError(403))

@@ -21,8 +21,9 @@ internal fun AppDiagnosticsPanel() {
     var component by remember { mutableStateOf<DiagnosticComponent?>(null) }
     var eventLevel by remember { mutableStateOf<DiagnosticLevel?>(null) }
     var outcome by remember { mutableStateOf<DiagnosticOutcome?>(null) }
-    val filtered = remember(state.events, component, eventLevel, outcome) {
-        filterDiagnosticEvents(state.events, component, eventLevel, outcome)
+    var stage by remember { mutableStateOf<DiagnosticStage?>(null) }
+    val filtered = remember(state.events, component, eventLevel, outcome, stage) {
+        filterDiagnosticEvents(state.events, component, eventLevel, outcome, stage)
     }
     Column(Modifier.fillMaxWidth().padding(16.dp).testTag("app-diagnostics-panel"),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -58,6 +59,8 @@ internal fun AppDiagnosticsPanel() {
                 DiagnosticOutcome.ERROR -> "Błędy"
                 DiagnosticOutcome.CANCELLED -> "Anulowane"
             } }, "diagnostics-outcome-filter") { outcome = it }
+        DiagnosticFilterMenu("Etap operacji", stage,
+            DiagnosticStage.entries.toList(), { it.name }, "diagnostics-stage-filter") { stage = it }
         Text("Zdarzenia: ${filtered.size} / ${state.events.size}")
         OutlinedButton(modifier = Modifier.fillMaxWidth(), enabled = state.events.isNotEmpty(), onClick = {
             clipboard.setText(AnnotatedString(log.report()))

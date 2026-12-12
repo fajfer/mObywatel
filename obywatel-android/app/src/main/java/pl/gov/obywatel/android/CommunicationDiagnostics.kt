@@ -9,6 +9,7 @@ internal fun communicationHttpError(code: Int): DiagnosticError? = when (code) {
     in 200..399 -> null
     401 -> DiagnosticError.AUTHENTICATION
     403 -> DiagnosticError.PERMISSION
+    409, 412 -> DiagnosticError.CONFLICT
     429 -> DiagnosticError.RATE_LIMIT
     in 500..599 -> DiagnosticError.SERVER
     else -> DiagnosticError.HTTP_STATUS
@@ -73,4 +74,24 @@ internal fun recordTorDiagnostic(state: TorState, log: DiagnosticBuffer = AppDia
     }
     log.record(level, DiagnosticComponent.TOR, DiagnosticProtocol.LOCAL, stage, outcome,
         error = if (state == TorState.FAILED) DiagnosticError.SERVICE_UNAVAILABLE else null)
+}
+
+
+/** Parsing happens only after a response was obtained; log protocol failures rather
+ * than blaming credentials. Never include the rejected payload or exception text. */
+internal fun <T> observeServicePayload(
+    component: DiagnosticComponent,
+    log: DiagnosticBuffer = AppDiagnostics.log,
+    block: () -> T
+): T {
+    val observation = CommunicationObservation(component, DiagnosticProtocol.HTTPS,
+        DiagnosticStage.API_PAYLOAD_VALIDATION, log)
+    return try {
+        block().also { observation.success() }
+    } catch (failure: Exception) {
+        if (failure is CancellationException || failure is InterruptedException)
+            observation.failed(failure)
+        else observation.failure(DiagnosticError.PROTOCOL)
+        throw failure
+    }
 }
