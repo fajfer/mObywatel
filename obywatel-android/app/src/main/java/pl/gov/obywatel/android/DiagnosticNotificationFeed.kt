@@ -98,6 +98,7 @@ internal fun DiagnosticNotificationFeed(log: DiagnosticBuffer = AppDiagnostics.l
         OutlinedButton(enabled = allNotifications.isNotEmpty(), modifier = Modifier.fillMaxWidth(), onClick = {
             clipboard.setText(AnnotatedString(diagnosticReport(allNotifications.asReversed())))
         }) { Text("Kopiuj wszystkie DEBUG i ERROR (${allNotifications.size})") }
+        DiagnosticRepeatedErrorPanel(visible)
         if (visible.isEmpty()) Text("Brak powiadomień diagnostycznych.")
         visible.take(limit).forEach { event ->
             key(event.sequence) {
