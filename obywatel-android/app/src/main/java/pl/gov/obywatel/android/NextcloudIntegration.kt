@@ -268,6 +268,7 @@ internal class NextcloudClient(private val account: NextcloudAccount) : Nextclou
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS)
         .callTimeout(35, TimeUnit.SECONDS)
+        .eventListenerFactory(IntegrationNetworkEvents.factory(DiagnosticComponent.NEXTCLOUD))
         .addInterceptor(IntegrationDiagnosticInterceptor(DiagnosticComponent.NEXTCLOUD)).build()
 
     private fun get(url: HttpUrl, method: String = "GET", xml: String? = null, ocs: Boolean = false, json: String? = null): String {

@@ -116,6 +116,10 @@ internal fun QrFileTransferScreen(embedded: Boolean = false) {
     }
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         receiving = allowed
+        AppDiagnostics.log.record(if (allowed) DiagnosticLevel.DEBUG else DiagnosticLevel.ERROR,
+            DiagnosticComponent.QR_TRANSFER, DiagnosticProtocol.LOCAL, DiagnosticStage.QR_CAMERA_PERMISSION,
+            if (allowed) DiagnosticOutcome.OK else DiagnosticOutcome.ERROR,
+            error = if (allowed) null else DiagnosticError.PERMISSION)
         if (!allowed) status = "Brak zgody na dostęp do aparatu."
     }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
@@ -125,8 +129,10 @@ internal fun QrFileTransferScreen(embedded: Boolean = false) {
             scope.launch {
                 try {
                     withContext(Dispatchers.IO) {
-                        val output = context.contentResolver.openOutputStream(uri, "wt") ?: error("Brak strumienia zapisu.")
-                        output.use { it.write(snapshot.bytes) }
+                        observeCommunication(DiagnosticComponent.QR_TRANSFER, DiagnosticProtocol.LOCAL, DiagnosticStage.QR_WRITE_FILE) {
+                            val output = context.contentResolver.openOutputStream(uri, "wt") ?: error("Brak strumienia zapisu.")
+                            output.use { it.write(snapshot.bytes) }
+                        }
                     }
                     status = "Zapisano plik. Nie został automatycznie otwarty."
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
@@ -141,6 +147,7 @@ internal fun QrFileTransferScreen(embedded: Boolean = false) {
             scope.launch {
                 try {
                     val result = withContext(Dispatchers.IO) {
+                        observeCommunication(DiagnosticComponent.QR_TRANSFER, DiagnosticProtocol.LOCAL, DiagnosticStage.QR_READ_FILE) {
                         val resolver = context.contentResolver
                         val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                             ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "plik"
@@ -158,6 +165,7 @@ internal fun QrFileTransferScreen(embedded: Boolean = false) {
                             buffer.toByteArray()
                         } ?: error("Brak dostępu do pliku.")
                         Triple(name, mime, bytes)
+                        }
                     }
                     source = result
                     status = "Wczytano ${result.third.size} bajtów. Wybierz profil."
@@ -173,7 +181,11 @@ internal fun QrFileTransferScreen(embedded: Boolean = false) {
         if (file != null) {
             busy = true
             try {
-                frames = withContext(Dispatchers.Default) { QrFileProtocol.encode(file.first, file.second, file.third, profile, compress = true) }
+                frames = withContext(Dispatchers.Default) {
+                    observeCommunication(DiagnosticComponent.QR_TRANSFER, DiagnosticProtocol.LOCAL, DiagnosticStage.QR_ENCODE) {
+                        QrFileProtocol.encode(file.first, file.second, file.third, profile, compress = true)
+                    }
+                }
                 status = "Dane gotowe. Przygotowywanie obrazów QR…"
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) { status = "Nie można przygotować pliku: ${e.message ?: "błąd danych"}" }
@@ -189,9 +201,11 @@ internal fun QrFileTransferScreen(embedded: Boolean = false) {
             preparing = true
             try {
                 prepared = withContext(Dispatchers.Default) {
-                    transmission.indices.map { frameIndex ->
-                        ensureActive()
-                        fileQrBitmap(transmission[frameIndex], transmission.meta.profile)
+                    observeCommunication(DiagnosticComponent.QR_TRANSFER, DiagnosticProtocol.LOCAL, DiagnosticStage.QR_RENDER) {
+                        transmission.indices.map { frameIndex ->
+                            ensureActive()
+                            fileQrBitmap(transmission[frameIndex], transmission.meta.profile)
+                        }
                     }
                 }
                 status = "Wszystkie obrazy QR gotowe."
@@ -374,12 +388,16 @@ internal fun QrFileTransferScreen(embedded: Boolean = false) {
                         repeated = receiver.duplicates
                         if (received != null) {
                             receiving = false
+                            AppDiagnostics.log.record(DiagnosticLevel.DEBUG, DiagnosticComponent.QR_TRANSFER, DiagnosticProtocol.LOCAL,
+                                DiagnosticStage.QR_RECEIVE_VALIDATION, DiagnosticOutcome.OK)
                             status = "Odebrano wszystkie ramki. SHA-256 zgodny."
                         }
                     } catch (_: Exception) {
                         rejected++
                         if (receiver.meta?.let { receiver.progress == it.count } == true) {
                             receiving = false; receiver.reset(); progress = 0; count = 0; repaired = 0; repeated = 0
+                            AppDiagnostics.log.record(DiagnosticLevel.ERROR, DiagnosticComponent.QR_TRANSFER, DiagnosticProtocol.LOCAL,
+                                DiagnosticStage.QR_RECEIVE_VALIDATION, DiagnosticOutcome.ERROR, error = DiagnosticError.PROTOCOL)
                             status = "Plik nie przeszedł końcowej walidacji. Rozpocznij odbiór ponownie."
                         } else status = "Odrzucono ramkę. Pętla nada kolejne kopie."
                     }

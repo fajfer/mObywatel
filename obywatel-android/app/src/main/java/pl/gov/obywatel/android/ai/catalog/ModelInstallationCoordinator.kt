@@ -7,6 +7,10 @@ import java.io.FileInputStream
 import java.io.IOException
 import java.util.concurrent.CancellationException
 import java.util.logging.Logger
+import pl.gov.obywatel.android.DiagnosticComponent
+import pl.gov.obywatel.android.DiagnosticProtocol
+import pl.gov.obywatel.android.DiagnosticStage
+import pl.gov.obywatel.android.observeCommunication
 
 enum class ModelInstallDiagnosticPhase { STATE_OBSERVER, DOWNLOAD_CLEANUP }
 
@@ -94,11 +98,14 @@ class ModelInstallationCoordinator(
         version: String,
         onState: (ModelInstallState) -> Unit = {}
     ): ModelInstallationReport {
-        catalog.assertCurrent()
-        val model = catalog.find(modelId, version)
-            ?: throw ModelManifestException("Model nie występuje w uwierzytelnionym katalogu.")
-        require(registry.list().none { it.id == modelId && it.version == version }) {
-            "Ta wersja modelu jest już zarejestrowana."
+        val model = observeCommunication(DiagnosticComponent.AI, DiagnosticProtocol.LOCAL, DiagnosticStage.AI_CATALOG_CHECK) {
+            catalog.assertCurrent()
+            val entry = catalog.find(modelId, version)
+                ?: throw ModelManifestException("Model nie występuje w uwierzytelnionym katalogu.")
+            require(registry.list().none { it.id == modelId && it.version == version }) {
+                "Ta wersja modelu jest już zarejestrowana."
+            }
+            entry
         }
 
         val diagnostics = mutableListOf<ModelInstallDiagnostic>()
@@ -143,12 +150,15 @@ class ModelInstallationCoordinator(
             val payload = recovered ?: run {
                 move(ModelInstallState.DOWNLOADING)
                 downloadStarted = true
-                downloader.download(model).also {
+                observeCommunication(DiagnosticComponent.AI, DiagnosticProtocol.LOCAL, DiagnosticStage.AI_MODEL_DOWNLOAD) {
+                    downloader.download(model)
+                }.also {
                     downloadedFile = it
                     downloadCompleted = true
                 }
             }
             move(ModelInstallState.VERIFYING)
+            observeCommunication(DiagnosticComponent.AI, DiagnosticProtocol.LOCAL, DiagnosticStage.AI_MODEL_VERIFY) {
             FileInputStream(payload).use { input ->
                 val verification = ModelIntegrityVerifier.verify(
                     input,
@@ -159,7 +169,9 @@ class ModelInstallationCoordinator(
                     throw ModelManifestException("Suma SHA-256 pobranego modelu jest niezgodna.")
                 }
             }
+            }
             move(ModelInstallState.CHECKING_COMPATIBILITY)
+            observeCommunication(DiagnosticComponent.AI, DiagnosticProtocol.LOCAL, DiagnosticStage.AI_MODEL_COMPATIBILITY) {
             val profile = deviceProfile()
             val compatibility = if (recovered != null) {
                 ModelCompatibilityChecker.checkForActivation(model, profile)
@@ -170,6 +182,7 @@ class ModelInstallationCoordinator(
                 throw ModelManifestException(
                     "Urządzenie nie spełnia wymagań modelu: ${compatibility.reasons.joinToString(" ")}"
                 )
+            }
             }
             // Recheck after the network transfer and immediately before writing the artifact.
             catalog.assertCurrent()
@@ -187,7 +200,9 @@ class ModelInstallationCoordinator(
             try {
                 // The trust-store lock prevents a key revocation/rotation from racing
                 // the short local commit that makes the artifact visible as installed.
-                catalog.withCurrentProof { registry.upsert(record) }
+                observeCommunication(DiagnosticComponent.AI, DiagnosticProtocol.LOCAL, DiagnosticStage.AI_MODEL_COMMIT) {
+                    catalog.withCurrentProof { registry.upsert(record) }
+                }
                 installationCommitted = true
                 installedRecord = record
             } catch (failure: Throwable) {

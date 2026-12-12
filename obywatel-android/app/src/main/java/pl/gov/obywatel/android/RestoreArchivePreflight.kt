@@ -25,7 +25,12 @@ internal object RestoreArchivePreflight {
         "activityHistoryArchive" to listOf("entries")
     )
 
-    fun validate(incoming: Map<String, String>) {
+    fun validate(incoming: Map<String, String>) =
+        observeCommunication(DiagnosticComponent.BACKUP, DiagnosticProtocol.LOCAL, DiagnosticStage.BACKUP_PREFLIGHT) {
+            validateStructure(incoming)
+        }
+
+    private fun validateStructure(incoming: Map<String, String>) {
         for (section in mapSections) {
             incoming[section]?.let { raw ->
                 validateSection(section) {
