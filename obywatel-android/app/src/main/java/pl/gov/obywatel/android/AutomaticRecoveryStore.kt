@@ -23,15 +23,19 @@ internal object RecoverySnapshotCodec {
             .also { require(it.size <= EncryptedArchiveCodec.MAX_PAYLOAD_BYTES) }
     }
     fun decode(bytes: ByteArray, password: CharArray): Map<String, String> {
-        val plain = EncryptedArchiveCodec.decrypt(bytes, password)
+        val plain = observeCommunication(DiagnosticComponent.BACKUP, DiagnosticProtocol.LOCAL, DiagnosticStage.BACKUP_DECRYPT) {
+            EncryptedArchiveCodec.decrypt(bytes, password)
+        }
         try {
+            return observeCommunication(DiagnosticComponent.BACKUP, DiagnosticProtocol.LOCAL, DiagnosticStage.BACKUP_DECODE) {
             val root = StrictJsonObjectDecoder.decodeObject(plain, EncryptedArchiveCodec.MAX_PAYLOAD_BYTES, "kopia automatyczna")
             require(root.keys().asSequence().toSet() == setOf("schemaVersion", "fields") && root.get("schemaVersion") == 1)
             val fields = root.getJSONObject("fields")
-            return fields.keys().asSequence().associateWith { key ->
+            fields.keys().asSequence().associateWith { key ->
                 require(key.isNotBlank() && key.length <= 512)
                 fields.get(key) as? String ?: error("Nieprawidłowa wartość pola.")
             }.also { require(it.isNotEmpty()) }
+            }
         } finally { plain.fill(0) }
     }
 }
@@ -124,17 +128,17 @@ internal object AutomaticRecoveryStore {
         if (mode == null) require(strongRecoverySecret(password))
         try {
             val dir = directory(context, Uri.parse(requireNotNull(config["uri"])))
-            val fields = collectAutomaticRecoveryFields(context)
+            val fields = observeCommunication(DiagnosticComponent.BACKUP, DiagnosticProtocol.LOCAL, DiagnosticStage.BACKUP_COLLECT) { collectAutomaticRecoveryFields(context) }
             require(fields[LocalAccessCredentialStore.ARCHIVE_PIN] == pin) { "PIN zmienił się podczas zapisu." }
             RestoreArchivePreflight.validate(fields)
             check(RestoreProgressJournal.warning(context) == null)
-            val payload = RecoverySnapshotCodec.payload(fields)
+            val payload = observeCommunication(DiagnosticComponent.BACKUP, DiagnosticProtocol.LOCAL, DiagnosticStage.BACKUP_SERIALIZE) { RecoverySnapshotCodec.payload(fields) }
             try {
                 val digest = MessageDigest.getInstance("SHA-256").digest(payload).joinToString("") { "%02x".format(it.toInt() and 255) }
                 val previous = generations(dir).firstOrNull()
                 if (prefs(context).getString("digest", null) == digest && previous != null &&
                     runCatching { readGeneration(context, previous, password) == fields }.getOrDefault(false)) return
-                val encrypted = EncryptedArchiveCodec.encrypt(payload, password)
+                val encrypted = observeCommunication(DiagnosticComponent.BACKUP, DiagnosticProtocol.LOCAL, DiagnosticStage.BACKUP_ENCRYPT) { EncryptedArchiveCodec.encrypt(payload, password) }
                 try {
                     // Immutable generations preserve the previous recovery point on failed writes.
                     val previousTime = previous?.name?.substringAfter("owd-auto-")?.substringBefore('-')?.toLongOrNull() ?: 0L
@@ -146,17 +150,25 @@ internal object AutomaticRecoveryStore {
                     try {
                         require(target.name == "owd-pending-$token.bin") { "Dostawca zmienił nazwę pliku." }
                         check(RestoreProgressJournal.warning(context) == null)
-                        requireNotNull(context.contentResolver.openOutputStream(target.uri, "w")).use { it.write(encrypted); it.flush() }
-                        val saved = requireNotNull(context.contentResolver.openInputStream(target.uri)).use {
-                            PortableArchiveIO.readBounded(it, encrypted.size)
+                        observeCommunication(DiagnosticComponent.BACKUP, DiagnosticProtocol.LOCAL, DiagnosticStage.BACKUP_WRITE) {
+                            requireNotNull(context.contentResolver.openOutputStream(target.uri, "w")).use { it.write(encrypted); it.flush() }
+                        }
+                        val saved = observeCommunication(DiagnosticComponent.BACKUP, DiagnosticProtocol.LOCAL, DiagnosticStage.BACKUP_READ) {
+                            requireNotNull(context.contentResolver.openInputStream(target.uri)).use {
+                                PortableArchiveIO.readBounded(it, encrypted.size)
+                            }
                         }
                         try {
-                            require(saved.contentEquals(encrypted))
-                            require(RecoverySnapshotCodec.decode(saved, password) == fields)
+                            observeCommunication(DiagnosticComponent.BACKUP, DiagnosticProtocol.LOCAL, DiagnosticStage.BACKUP_VERIFY) {
+                                require(saved.contentEquals(encrypted))
+                                require(RecoverySnapshotCodec.decode(saved, password) == fields)
+                            }
                         } finally { saved.fill(0) }
                         check(RestoreProgressJournal.warning(context) == null)
-                        require(target.renameTo(name)) { "Nie zatwierdzono nazwy kopii." }
-                        require(target.name == name || target.name == "$name.bin")
+                        observeCommunication(DiagnosticComponent.BACKUP, DiagnosticProtocol.LOCAL, DiagnosticStage.BACKUP_COMMIT) {
+                            require(target.renameTo(name)) { "Nie zatwierdzono nazwy kopii." }
+                            require(target.name == name || target.name == "$name.bin")
+                        }
                     } catch (failure: Exception) {
                         runCatching { target.delete() }
                         throw failure
@@ -174,8 +186,10 @@ internal object AutomaticRecoveryStore {
         return readGeneration(context, latest, password)
     }
     private fun readGeneration(context: Context, latest: DocumentFile, password: CharArray): Map<String, String> {
-        val bytes = requireNotNull(context.contentResolver.openInputStream(latest.uri)).use {
-            PortableArchiveIO.readBounded(it, EncryptedArchiveCodec.MAX_ENVELOPE_BYTES)
+        val bytes = observeCommunication(DiagnosticComponent.BACKUP, DiagnosticProtocol.LOCAL, DiagnosticStage.BACKUP_READ) {
+            requireNotNull(context.contentResolver.openInputStream(latest.uri)).use {
+                PortableArchiveIO.readBounded(it, EncryptedArchiveCodec.MAX_ENVELOPE_BYTES)
+            }
         }
         try { return RecoverySnapshotCodec.decode(bytes, password) } finally { bytes.fill(0) }
     }
