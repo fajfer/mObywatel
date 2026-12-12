@@ -5,6 +5,10 @@ package pl.gov.obywatel.android.financial
 import android.content.ContentResolver
 import android.net.Uri
 import java.io.IOException
+import pl.gov.obywatel.android.DiagnosticComponent
+import pl.gov.obywatel.android.DiagnosticProtocol
+import pl.gov.obywatel.android.DiagnosticStage
+import pl.gov.obywatel.android.observeCommunication
 
 /**
  * Wspólny zapis bajtów raportu do dokumentu wskazanego przez systemowy selektor SAF.
@@ -13,11 +17,13 @@ import java.io.IOException
 object FinancialReportSafWriter {
     @Throws(IOException::class)
     fun write(contentResolver: ContentResolver, uri: Uri, bytes: ByteArray) {
-        val output = contentResolver.openOutputStream(uri, "wt")
-            ?: throw IOException("Dostawca dokumentów nie udostępnił strumienia zapisu.")
-        output.use {
-            it.write(bytes)
-            it.flush()
+        observeCommunication(DiagnosticComponent.FINANCE, DiagnosticProtocol.LOCAL, DiagnosticStage.FINANCE_REPORT_WRITE) {
+            val output = contentResolver.openOutputStream(uri, "wt")
+                ?: throw IOException("Dostawca dokumentów nie udostępnił strumienia zapisu.")
+            output.use {
+                it.write(bytes)
+                it.flush()
+            }
         }
     }
 }

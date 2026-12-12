@@ -67,6 +67,7 @@ internal fun LocalExpiryRemindersScreen(onBack: () -> Unit) {
     ) {
         TextButton(onClick = onBack) { Text("‹ Powrót") }
         Text("Terminy i powiadomienia", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        DiagnosticNotificationFeed()
         CollapsibleGraphicSettingsSection("Historia powiadomień") { NotificationInboxPanel() }
         CollapsibleGraphicSettingsSection("Ustawienia powiadomień i przypomnień") {
         Text("Daty pochodzą z lokalnie zapisanych pól, nie z rejestrów wystawców. Lista nie potwierdza ważności ani autentyczności dokumentów.",
@@ -257,6 +258,7 @@ internal fun RecentNotificationsScreen(onBack: () -> Unit) {
             TextButton(onClick = { refresh++ }) { Text("Odśwież") }
         }
         Text("Ostatnie powiadomienia", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        DiagnosticNotificationFeed()
         if (error) Text("Nie udało się odczytać powiadomień.", color = MaterialTheme.colorScheme.error)
         else if (entries == null) Text("Odczytywanie…")
         else if (entries.orEmpty().isEmpty()) Text("Brak ostatnich powiadomień.")

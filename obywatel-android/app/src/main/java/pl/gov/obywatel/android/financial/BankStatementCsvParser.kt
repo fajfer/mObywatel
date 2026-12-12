@@ -14,6 +14,10 @@ import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import java.time.format.ResolverStyle
 import java.util.Locale
+import pl.gov.obywatel.android.DiagnosticComponent
+import pl.gov.obywatel.android.DiagnosticProtocol
+import pl.gov.obywatel.android.DiagnosticStage
+import pl.gov.obywatel.android.observeCommunication
 
 /**
  * Importer neutralnego CSV. Nie deklaruje zgodności z konkretnym bankiem.
@@ -22,6 +26,13 @@ import java.util.Locale
 object BankStatementCsvParser {
     /** Dekoduje UTF-8 (z BOM lub bez); przy niepoprawnym UTF-8 stosuje Windows-1250. */
     fun parse(bytes: ByteArray, accountScopeId: String): List<BankStatementEntry> {
+        val decoded = observeCommunication(DiagnosticComponent.FINANCE, DiagnosticProtocol.LOCAL, DiagnosticStage.BANK_CSV_DECODE) {
+            decode(bytes)
+        }
+        return parse(decoded, accountScopeId)
+    }
+
+    private fun decode(bytes: ByteArray): String {
         require(bytes.isNotEmpty()) { "Plik CSV jest pusty." }
         require(bytes.size <= MAX_CSV_BYTES) { "Plik CSV przekracza limit 10 MB." }
         val payload = if (
@@ -34,11 +45,15 @@ object BankStatementCsvParser {
                 .onUnmappableCharacter(CodingErrorAction.REPORT)
                 .decode(ByteBuffer.wrap(payload)).toString()
         }.getOrNull()
-        val decoded = utf8 ?: Charset.forName("windows-1250").decode(ByteBuffer.wrap(payload)).toString()
-        return parse(decoded, accountScopeId)
+        return utf8 ?: Charset.forName("windows-1250").decode(ByteBuffer.wrap(payload)).toString()
     }
 
-    fun parse(csv: String, accountScopeId: String): List<BankStatementEntry> {
+    fun parse(csv: String, accountScopeId: String): List<BankStatementEntry> =
+        observeCommunication(DiagnosticComponent.FINANCE, DiagnosticProtocol.LOCAL, DiagnosticStage.BANK_CSV_PARSE) {
+            parseInternal(csv, accountScopeId)
+        }
+
+    private fun parseInternal(csv: String, accountScopeId: String): List<BankStatementEntry> {
         val scope = accountScopeId.trim()
         require(scope.matches(Regex("[A-Za-z0-9._-]{1,64}"))) {
             "Pseudonim rachunku musi mieć 1–64 znaki ASCII, cyfry, kropkę, myślnik lub podkreślenie."

@@ -22,13 +22,14 @@ internal fun AppDiagnosticsPanel() {
     var eventLevel by remember { mutableStateOf<DiagnosticLevel?>(null) }
     var outcome by remember { mutableStateOf<DiagnosticOutcome?>(null) }
     var stage by remember { mutableStateOf<DiagnosticStage?>(null) }
+    var showSummary by remember { mutableStateOf(false) }
     val filtered = remember(state.events, component, eventLevel, outcome, stage) {
         filterDiagnosticEvents(state.events, component, eventLevel, outcome, stage)
     }
     Column(Modifier.fillMaxWidth().padding(16.dp).testTag("app-diagnostics-panel"),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Rejestr diagnostyczny", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text("Rejestr lokalny bieżącej sesji. Maksymalnie 300 zdarzeń; restart procesu usuwa historię. Bez haseł, tokenów, adresów, nazw serwerów, treści wiadomości i rozmów AI. Wybierz poziom i wykonaj operację w wybranym module.",
+        Text("Rejestr lokalny bieżącej sesji. Maksymalnie 300 zdarzeń w rejestrze i osobno do 1000 DEBUG/ERROR w powiadomieniach; restart procesu usuwa historię. Bez haseł, tokenów, adresów, nazw serwerów, treści wiadomości i rozmów AI. Wybierz poziom i wykonaj operację w wybranym module.",
             style = MaterialTheme.typography.bodySmall)
         DiagnosticLevel.entries.forEach { level ->
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -37,14 +38,15 @@ internal fun AppDiagnosticsPanel() {
                 Text(when (level) {
                     DiagnosticLevel.OFF -> "OFF — wyłącz rejestrowanie"
                     DiagnosticLevel.ERROR -> "ERROR — błędy"
-                    DiagnosticLevel.DEBUG -> "DEBUG — wyniki i czas operacji"
-                    DiagnosticLevel.VERBOSE -> "VERBOSE — także rozpoczęcie etapów"
+                    DiagnosticLevel.DEBUG -> "DEBUG — tryb programisty: wyniki i czas operacji"
+                    DiagnosticLevel.VERBOSE -> "VERBOSE — tryb programisty: także rozpoczęcie etapów"
                 })
             }
         }
+        Text("DEBUG i VERBOSE są zapamiętywane po ponownym uruchomieniu. W obu trybach powiadomienia aplikacji automatycznie pokazują komunikaty DEBUG i ERROR wszystkich modułów. OFF i ERROR nie włączają tej dodatkowej sekcji.", style = MaterialTheme.typography.bodySmall)
         Text("CHATGPT: uruchomienie aplikacji, przekazanie do Androida i lokalna walidacja odpowiedzi. Wynik OK nie potwierdza sesji ani zdalnego wykonania.", style = MaterialTheme.typography.bodySmall)
         ServiceConnectivityDiagnosticsPanel()
-        Text("HTTPS: DNS / TCP / TLS / żądanie / odpowiedź. Numer operation grupuje zdarzenia jednego wywołania. OK transportu nie potwierdza logowania ani poprawności danych.", style = MaterialTheme.typography.bodySmall)
+        Text("HTTPS: DNS / TCP / TLS / żądanie / odpowiedź. Numer operation łączy zdarzenia jednego wywołania HTTPS lub początek i wynik obserwowanego etapu. OK transportu nie potwierdza logowania ani poprawności danych.", style = MaterialTheme.typography.bodySmall)
         Text("Filtry widoku", style = MaterialTheme.typography.titleSmall)
         Text("Filtry nie zmieniają poziomu rejestrowania.", style = MaterialTheme.typography.bodySmall)
         DiagnosticFilterMenu("Moduł", component, DiagnosticComponent.entries.toList(),
@@ -62,6 +64,25 @@ internal fun AppDiagnosticsPanel() {
         DiagnosticFilterMenu("Etap operacji", stage,
             DiagnosticStage.entries.toList(), { it.name }, "diagnostics-stage-filter") { stage = it }
         Text("Zdarzenia: ${filtered.size} / ${state.events.size}")
+        if (state.evictedEvents > 0) Text("Usunięte z powodu limitu: ${state.evictedEvents}.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        OutlinedButton(onClick = { showSummary = !showSummary },
+            modifier = Modifier.fillMaxWidth().testTag("diagnostics-summary-toggle")) {
+            Text(if (showSummary) "Ukryj podsumowanie modułów" else "Podsumowanie modułów")
+        }
+        if (showSummary) {
+            val summaries = remember(filtered) { summarizeDiagnosticEvents(filtered) }
+            Text("Statystyki widocznych zdarzeń, nie liczba żądań ani ocena sprawności. Poziom logowania, filtry i limit bufora wpływają na wynik. Czasy etapów mogą się nakładać.",
+                style = MaterialTheme.typography.bodySmall)
+            summaries.forEach { item ->
+                Text("${item.component.name}: OK ${item.successes} · ERROR ${item.errors} · CANCELLED ${item.cancelled} · START ${item.starts}",
+                    style = MaterialTheme.typography.bodySmall)
+                if (item.measuredEvents > 0) Text(
+                    "Pomiary: ${item.measuredEvents} · mediana ${item.medianMillis} ms · maksimum ${item.maxMillis} ms",
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            if (summaries.isEmpty()) Text("Brak danych do podsumowania.", style = MaterialTheme.typography.bodySmall)
+        }
         OutlinedButton(modifier = Modifier.fillMaxWidth(), enabled = state.events.isNotEmpty(), onClick = {
             clipboard.setText(AnnotatedString(log.report()))
         }) { Text("Kopiuj cały raport") }
@@ -84,7 +105,7 @@ internal fun AppDiagnosticsPanel() {
 }
 
 @Composable
-private fun <T> DiagnosticFilterMenu(
+internal fun <T> DiagnosticFilterMenu(
     label: String,
     selection: T?,
     values: List<T>,

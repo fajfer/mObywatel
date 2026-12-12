@@ -104,7 +104,7 @@ internal fun AppHelpScreen(onBack: () -> Unit) {
         Text("Pomoc i informacje", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Text("mObywatelska 2.0 — niezależny projekt" + (version?.let { " • wersja " + it } ?: ""),
             color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-        MoreResourceTile("Debug", "ERROR, DEBUG i VERBOSE — rejestr diagnostyczny",
+        MoreResourceTile("Debug", "Tryb programisty — rejestr i powiadomienia diagnostyczne",
             R.drawable.lib_ic_settings, if (expanded == -2) "Zwiń ⌃" else "Rozwiń ⌄") {
             expanded = if (expanded == -2) -1 else -2
         }

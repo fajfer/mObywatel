@@ -6,7 +6,6 @@ import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Proxy
-import java.util.concurrent.atomic.AtomicLong
 import okhttp3.Call
 import okhttp3.Connection
 import okhttp3.EventListener
@@ -22,7 +21,7 @@ internal class IntegrationNetworkEvents(
     private val component: DiagnosticComponent,
     private val log: DiagnosticBuffer = AppDiagnostics.log
 ) : EventListener() {
-    private val operation = sequence.incrementAndGet()
+    private val operation = DiagnosticOperationIds.next()
     private val started = linkedMapOf<DiagnosticStage, Long>()
     private fun start(stage: DiagnosticStage) {
         synchronized(started) {
@@ -98,7 +97,6 @@ internal class IntegrationNetworkEvents(
     }
 
     companion object {
-        private val sequence = AtomicLong()
         fun factory(component: DiagnosticComponent, log: DiagnosticBuffer = AppDiagnostics.log): Factory =
             Factory { IntegrationNetworkEvents(component, log) }
     }
