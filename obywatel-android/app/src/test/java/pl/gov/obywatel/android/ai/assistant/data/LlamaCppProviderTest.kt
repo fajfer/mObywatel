@@ -12,6 +12,10 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.toList
 import org.junit.Assert.*
 import org.junit.Test
+import pl.gov.obywatel.android.DiagnosticBuffer
+import pl.gov.obywatel.android.DiagnosticLevel
+import pl.gov.obywatel.android.DiagnosticOutcome
+import pl.gov.obywatel.android.DiagnosticStage
 import pl.gov.obywatel.android.ai.assistant.domain.*
 
 class LlamaCppProviderTest {
@@ -28,6 +32,39 @@ class LlamaCppProviderTest {
         assertEquals(1, bridge.closed.get())
         assertEquals(LlmExecutionLocation.LOCAL, provider.capabilities.executionLocation)
         assertFalse(provider.capabilities.supportsToolCallProposals)
+    }
+
+    @Test fun diagnosticPhasesAreBoundedAndDoNotExposeTextOrPaths() = runBlocking {
+        val log = DiagnosticBuffer().apply { setLevel(DiagnosticLevel.DEBUG) }
+        val bridge = FakeBridge(listOf("private-output".toByteArray()))
+        val provider = LlamaCppProvider(source(), { bridge }, diagnosticLog = log)
+        val events = provider.generate(request()).toList()
+        assertTrue(events.last() is LlmEvent.Completed)
+        assertEquals(listOf(DiagnosticStage.LLM_REQUEST_VALIDATION, DiagnosticStage.LLM_ADMISSION,
+            DiagnosticStage.LLM_MODEL_RESOLVE, DiagnosticStage.LLM_NATIVE_INIT,
+            DiagnosticStage.LLM_MODEL_LOAD, DiagnosticStage.LLM_CONTEXT_PREPARE,
+            DiagnosticStage.LLM_TOKEN_GENERATION, DiagnosticStage.LLM_NATIVE_RELEASE),
+            log.state.value.events.map { it.stage })
+        assertTrue(log.state.value.events.all { it.outcome == DiagnosticOutcome.OK })
+        assertFalse(log.report().contains("private-output"))
+        assertFalse(log.report().contains("synthetic.gguf"))
+        assertFalse(log.report().contains("Synthetic test"))
+    }
+
+    @Test fun diagnosticLoadFailureDoesNotClaimContextOrGeneration() = runBlocking {
+        val log = DiagnosticBuffer().apply { setLevel(DiagnosticLevel.DEBUG) }
+        val bridge = object : FakeBridge(emptyList()) {
+            override fun load(handle: Long, path: ByteArray) { error("private path") }
+        }
+        val events = LlamaCppProvider(source(), { bridge }, diagnosticLog = log).generate(request()).toList()
+        assertTrue(events.last() is LlmEvent.Failed)
+        val observed = log.state.value.events
+        assertEquals(DiagnosticOutcome.ERROR, observed.single { it.stage == DiagnosticStage.LLM_MODEL_LOAD }.outcome)
+        assertFalse(observed.any { it.stage == DiagnosticStage.LLM_CONTEXT_PREPARE || it.stage == DiagnosticStage.LLM_TOKEN_GENERATION })
+        assertEquals(DiagnosticOutcome.OK, observed.last().outcome)
+        assertEquals(DiagnosticStage.LLM_NATIVE_RELEASE, observed.last().stage)
+        assertFalse(log.report().contains("private path"))
+        assertEquals(1, bridge.closed.get())
     }
 
     @Test fun lengthLimitCountsEmptyTokensAndDoesNotReadOneExtra() = runBlocking {

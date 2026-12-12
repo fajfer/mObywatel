@@ -15,6 +15,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
+import pl.gov.obywatel.android.AppDiagnostics
+import pl.gov.obywatel.android.CommunicationObservation
+import pl.gov.obywatel.android.DiagnosticBuffer
+import pl.gov.obywatel.android.DiagnosticComponent
+import pl.gov.obywatel.android.DiagnosticError
+import pl.gov.obywatel.android.DiagnosticProtocol
+import pl.gov.obywatel.android.DiagnosticStage
 import pl.gov.obywatel.android.ai.assistant.domain.*
 import pl.gov.obywatel.android.ai.catalog.ModelManifestException
 
@@ -28,7 +35,8 @@ internal class LlamaCppProvider(
     private val bridgeFactory: () -> LlamaBridge = { LlamaJniBridge },
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val contextTokens: Int = 2_048,
-    private val threads: Int = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
+    private val threads: Int = Runtime.getRuntime().availableProcessors().coerceIn(1, 4),
+    private val diagnosticLog: DiagnosticBuffer = AppDiagnostics.log
 ) : LlmProvider {
     override val providerId: String = "llama.cpp-1.1.1-cpu"
     override val capabilities = LlmProviderCapabilities(
@@ -46,13 +54,15 @@ internal class LlamaCppProvider(
 
     override fun generate(request: LlmRequest): Flow<LlmEvent> = callbackFlow {
         val snapshot = try {
-            snapshot(request)
+            observePhase(DiagnosticStage.LLM_REQUEST_VALIDATION) { snapshot(request) }
         } catch (_: IllegalArgumentException) {
             send(LlmEvent.Failed(request.requestId, LlmFailure(LlmFailureCode.INVALID_REQUEST, false)))
             close()
             return@callbackFlow
         }
         val operation = Operation(snapshot.requestId) { this@callbackFlow.cancel(it) }
+        val admission = CommunicationObservation(DiagnosticComponent.AI, DiagnosticProtocol.LOCAL,
+            DiagnosticStage.LLM_ADMISSION, diagnosticLog)
         val rejection = synchronized(gate) {
             when {
                 released -> LlmFailureCode.MODEL_UNAVAILABLE
@@ -61,29 +71,40 @@ internal class LlamaCppProvider(
             }
         }
         if (rejection != null) {
+            admission.failure(if (rejection == LlmFailureCode.RESOURCE_EXHAUSTED) DiagnosticError.CONFLICT else DiagnosticError.SERVICE_UNAVAILABLE)
             send(LlmEvent.Failed(snapshot.requestId, LlmFailure(rejection,
                 rejection == LlmFailureCode.RESOURCE_EXHAUSTED)))
             close()
             return@callbackFlow
         }
+        admission.success()
         val worker = launch(dispatcher) {
             try {
                 operation.checkActive()
-                val model = models.resolve(snapshot.modelId)
-                currentCoroutineContext().ensureActive()
-                operation.checkActive()
-                model.assertCurrent()
-                val bridge = bridgeFactory()
-                val handle = bridge.create(contextTokens, threads)
-                check(handle != 0L) { "Nie utworzono sesji modelu." }
-                operation.attach(bridge, handle)
+                val model = observePhase(DiagnosticStage.LLM_MODEL_RESOLVE) {
+                    models.resolve(snapshot.modelId).also {
+                        currentCoroutineContext().ensureActive()
+                        operation.checkActive()
+                        it.assertCurrent()
+                    }
+                }
+                val (bridge, handle) = observePhase(DiagnosticStage.LLM_NATIVE_INIT) {
+                    val native = bridgeFactory()
+                    val id = native.create(contextTokens, threads)
+                    check(id != 0L) { "Nie utworzono sesji modelu." }
+                    operation.attach(native, id)
+                    native to id
+                }
                 operation.checkActive()
                 send(LlmEvent.Started(snapshot.requestId))
-                bridge.load(handle, model.file.absolutePath.toByteArray(Charsets.UTF_8))
-                currentCoroutineContext().ensureActive()
-                operation.checkActive()
-                model.assertCurrent()
-                val inputTokens = bridge.prepare(
+                observePhase(DiagnosticStage.LLM_MODEL_LOAD) {
+                    bridge.load(handle, model.file.absolutePath.toByteArray(Charsets.UTF_8))
+                    currentCoroutineContext().ensureActive()
+                    operation.checkActive()
+                    model.assertCurrent()
+                }
+                val inputTokens = observePhase(DiagnosticStage.LLM_CONTEXT_PREPARE) {
+                    val count = bridge.prepare(
                     handle,
                     snapshot.messages.map { it.role.name.lowercase(java.util.Locale.ROOT) }.toTypedArray(),
                     snapshot.messages.map { message ->
@@ -92,7 +113,10 @@ internal class LlamaCppProvider(
                     }.toTypedArray(),
                     snapshot.maxOutputTokens, snapshot.temperature, snapshot.topP
                 )
-                require(inputTokens > 0 && inputTokens <= contextTokens - snapshot.maxOutputTokens)
+                    require(count > 0 && count <= contextTokens - snapshot.maxOutputTokens)
+                    count
+                }
+                observePhase(DiagnosticStage.LLM_TOKEN_GENERATION) {
                 val text = LlamaStreamText(snapshot.stopSequences)
                 var outputTokens = 0
                 var reason = LlmFinishReason.LENGTH
@@ -122,6 +146,7 @@ internal class LlamaCppProvider(
                 send(LlmEvent.Usage(snapshot.requestId, inputTokens, outputTokens))
                 model.assertCurrent()
                 send(LlmEvent.Completed(snapshot.requestId, reason))
+                }
             } catch (cancelled: CancellationException) {
                 operation.cancel()
                 throw cancelled
@@ -149,7 +174,7 @@ internal class LlamaCppProvider(
                 send(LlmEvent.Failed(snapshot.requestId,
                     LlmFailure(LlmFailureCode.RESOURCE_EXHAUSTED, false)))
             } finally {
-                operation.closeNative()
+                operation.closeNative { close -> observePhase(DiagnosticStage.LLM_NATIVE_RELEASE) { close() } }
             }
         }
         // Also runs when cancellation wins before the dispatched worker starts.
@@ -173,6 +198,36 @@ internal class LlamaCppProvider(
         val operation = synchronized(gate) { released = true; active }
         operation?.cancel()
         operation?.done?.await()
+    }
+
+    // Do not observe individual tokens: one bounded phase per generation.
+    // Preserve native exceptions and coroutine cancellation unchanged.
+    private inline fun <T> observePhase(stage: DiagnosticStage, block: () -> T): T {
+        val observation = CommunicationObservation(DiagnosticComponent.AI, DiagnosticProtocol.LOCAL, stage, diagnosticLog)
+        try {
+            return block().also { observation.success() }
+        } catch (failure: CancellationException) {
+            observation.failed(failure)
+            throw failure
+        } catch (failure: LlamaModelUnavailableException) {
+            observation.failure(DiagnosticError.SERVICE_UNAVAILABLE)
+            throw failure
+        } catch (failure: ModelManifestException) {
+            observation.failure(DiagnosticError.SERVICE_UNAVAILABLE)
+            throw failure
+        } catch (failure: LlamaDeviceIncompatibleException) {
+            observation.failure(DiagnosticError.SERVICE_UNAVAILABLE)
+            throw failure
+        } catch (failure: LinkageError) {
+            observation.failure(DiagnosticError.SERVICE_UNAVAILABLE)
+            throw failure
+        } catch (failure: OutOfMemoryError) {
+            observation.failure(DiagnosticError.OTHER)
+            throw failure
+        } catch (failure: Exception) {
+            observation.failed(failure)
+            throw failure
+        }
     }
 
     private fun snapshot(request: LlmRequest): LlmRequest {
@@ -234,14 +289,14 @@ internal class LlamaCppProvider(
             finally { cancelFlow(CancellationException("Generowanie anulowane.")) }
         }
 
-        fun closeNative() {
+        fun closeNative(observe: (() -> Unit) -> Unit) {
             val native = synchronized(gate) {
                 val current = bridge?.let { it to handle }
                 bridge = null
                 handle = 0L
                 current
             }
-            native?.let { (bridge, handle) -> bridge.close(handle) }
+            native?.let { (bridge, handle) -> observe { bridge.close(handle) } }
         }
     }
 
