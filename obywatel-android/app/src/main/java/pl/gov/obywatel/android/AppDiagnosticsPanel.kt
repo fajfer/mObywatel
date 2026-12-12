@@ -38,11 +38,12 @@ internal fun AppDiagnosticsPanel() {
                 Text(when (level) {
                     DiagnosticLevel.OFF -> "OFF — wyłącz rejestrowanie"
                     DiagnosticLevel.ERROR -> "ERROR — błędy"
-                    DiagnosticLevel.DEBUG -> "DEBUG — wyniki i czas operacji"
-                    DiagnosticLevel.VERBOSE -> "VERBOSE — także rozpoczęcie etapów"
+                    DiagnosticLevel.DEBUG -> "DEBUG — tryb programisty: wyniki i czas operacji"
+                    DiagnosticLevel.VERBOSE -> "VERBOSE — tryb programisty: także rozpoczęcie etapów"
                 })
             }
         }
+        Text("DEBUG i VERBOSE są zapamiętywane po ponownym uruchomieniu. W obu trybach powiadomienia aplikacji automatycznie pokazują komunikaty DEBUG i ERROR wszystkich modułów. OFF i ERROR nie włączają tej dodatkowej sekcji.", style = MaterialTheme.typography.bodySmall)
         Text("CHATGPT: uruchomienie aplikacji, przekazanie do Androida i lokalna walidacja odpowiedzi. Wynik OK nie potwierdza sesji ani zdalnego wykonania.", style = MaterialTheme.typography.bodySmall)
         ServiceConnectivityDiagnosticsPanel()
         Text("HTTPS: DNS / TCP / TLS / żądanie / odpowiedź. Numer operation grupuje zdarzenia jednego wywołania. OK transportu nie potwierdza logowania ani poprawności danych.", style = MaterialTheme.typography.bodySmall)
