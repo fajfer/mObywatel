@@ -107,6 +107,13 @@ internal class DiagnosticHistoryStore(
         }
     }
 
+    /** Logical deletion; does not claim secure physical erasure of flash storage. */
+    @Synchronized
+    fun clear() {
+        atomic.delete()
+        check(!artifactsExist()) { "Diagnostic history deletion not observed" }
+    }
+
     private fun boundedRead(input: InputStream, limit: Int): ByteArray {
         val bytes = ByteArrayOutputStream()
         val chunk = ByteArray(8192)
