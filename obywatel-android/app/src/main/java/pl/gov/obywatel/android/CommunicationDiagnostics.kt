@@ -3,6 +3,7 @@
 package pl.gov.obywatel.android
 
 import java.util.concurrent.CancellationException
+import java.util.concurrent.atomic.AtomicBoolean
 import pl.gov.obywatel.android.network.tor.TorState
 
 internal fun communicationHttpError(code: Int): DiagnosticError? = when (code) {
@@ -23,7 +24,9 @@ internal class CommunicationObservation(
     private val log: DiagnosticBuffer = AppDiagnostics.log
 ) {
     private val started = System.nanoTime()
-    init { log.record(DiagnosticLevel.VERBOSE, component, protocol, stage, DiagnosticOutcome.START) }
+    private val operation = DiagnosticOperationIds.next()
+    private val finished = AtomicBoolean(false)
+    init { log.record(DiagnosticLevel.VERBOSE, component, protocol, stage, DiagnosticOutcome.START, operationId = operation) }
     private fun elapsed() = ((System.nanoTime() - started) / 1_000_000L).coerceAtLeast(0)
     fun success() = finish(DiagnosticOutcome.OK, DiagnosticLevel.DEBUG)
     fun failure(error: DiagnosticError = DiagnosticError.OTHER) =
@@ -34,7 +37,8 @@ internal class CommunicationObservation(
         else this.failure(diagnosticError(failure))
     }
     private fun finish(outcome: DiagnosticOutcome, level: DiagnosticLevel, error: DiagnosticError? = null) {
-        log.record(level, component, protocol, stage, outcome, elapsedMillis = elapsed(), error = error)
+        if (!finished.compareAndSet(false, true)) return
+        log.record(level, component, protocol, stage, outcome, elapsedMillis = elapsed(), error = error, operationId = operation)
     }
 }
 

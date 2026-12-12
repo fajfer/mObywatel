@@ -6,6 +6,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CommunicationDiagnosticsTest {
+    @Test fun operationCorrelationAndSingleTerminalResult() {
+        val log = DiagnosticBuffer().apply { setLevel(DiagnosticLevel.VERBOSE) }
+        val a = CommunicationObservation(DiagnosticComponent.NEXTCLOUD, DiagnosticProtocol.HTTPS,
+            DiagnosticStage.API_RESPONSE, log)
+        val b = CommunicationObservation(DiagnosticComponent.CARDDAV, DiagnosticProtocol.HTTPS,
+            DiagnosticStage.API_RESPONSE, log)
+        b.failure(DiagnosticError.PROTOCOL)
+        b.success()
+        a.success()
+        a.failure()
+        val events = log.state.value.events
+        assertEquals(4, events.size)
+        assertTrue(events.all { it.operationId != null })
+        assertEquals(2, events.map { it.operationId }.distinct().size)
+        events.groupBy { it.operationId }.values.forEach {
+            assertEquals(2, it.size)
+            assertEquals(DiagnosticOutcome.START, it.first().outcome)
+            assertNotEquals(DiagnosticOutcome.START, it.last().outcome)
+        }
+    }
+
     @Test fun operationTracksStartSuccessAndPreservesResult() {
         val log = DiagnosticBuffer().apply { setLevel(DiagnosticLevel.VERBOSE) }
         val value = observeCommunication(DiagnosticComponent.AI, DiagnosticProtocol.LOCAL,
