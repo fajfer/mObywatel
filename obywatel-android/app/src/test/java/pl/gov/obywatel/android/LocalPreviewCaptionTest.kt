@@ -10,15 +10,17 @@ class LocalPreviewCaptionTest {
         val defaults = LocalPreviewCaptions()
         assertEquals(DEFAULT_PREVIEW_TOP_CAPTION, defaults.top)
         assertEquals(DEFAULT_PREVIEW_BOTTOM_CAPTION, defaults.bottom)
-        assertEquals(DocumentProvenance.LOCAL_PREVIEW_NOTICE, defaults.bottom)
         assertNull(supplementalPreviewCaption(defaults.top, DEFAULT_PREVIEW_TOP_CAPTION))
         assertNull(supplementalPreviewCaption(defaults.bottom, DEFAULT_PREVIEW_BOTTOM_CAPTION))
     }
 
-    @Test fun permanentHeaderIdentifiesStatementPreview() {
+    @Test fun permanentCaptionsPreserveNonOfficialOriginAndVerificationBoundary() {
         val header = DEFAULT_PREVIEW_TOP_CAPTION
-        assertTrue(header.contains("Podgląd oświadczenia", ignoreCase = true))
-        assertTrue(header.contains("nie przez organ", ignoreCase = true))
+        val footer = DEFAULT_PREVIEW_BOTTOM_CAPTION
+        assertTrue(header.contains("wzór nieurzędowy", ignoreCase = true))
+        assertTrue(header.contains("niewydany przez organ", ignoreCase = true))
+        assertTrue(footer.contains("oświadczenie własne lub organizacyjne", ignoreCase = true))
+        assertTrue(footer.contains("nie potwierdza tożsamości ani uprawnień", ignoreCase = true))
     }
 
     @Test fun optionalNotesAreExplicitlyAttributedInBothFields() {
@@ -43,6 +45,8 @@ class LocalPreviewCaptionTest {
         assertEquals(DEFAULT_PREVIEW_BOTTOM_CAPTION, upgradePreviewCaption("Dokument obywatelski*", false))
         assertEquals(DEFAULT_PREVIEW_BOTTOM_CAPTION, upgradePreviewCaption("Dokument nieurzędowy*", false))
         assertEquals(DEFAULT_PREVIEW_TOP_CAPTION, upgradePreviewCaption("WZÓR • Podgląd lokalny — nie potwierdza autentyczności", true))
+        assertEquals(DEFAULT_PREVIEW_TOP_CAPTION, upgradePreviewCaption("WZÓR • Podgląd oświadczenia — treść podana przez oświadczającego, nie przez organ", true))
+        assertEquals(DEFAULT_PREVIEW_BOTTOM_CAPTION, upgradePreviewCaption(DocumentProvenance.LOCAL_PREVIEW_NOTICE, false))
         assertEquals(DEFAULT_PREVIEW_TOP_CAPTION, upgradePreviewCaption(null, true))
         assertEquals(DEFAULT_PREVIEW_BOTTOM_CAPTION, upgradePreviewCaption(null, false))
         assertEquals("Materiał szkoleniowy", upgradePreviewCaption("Materiał szkoleniowy", false))

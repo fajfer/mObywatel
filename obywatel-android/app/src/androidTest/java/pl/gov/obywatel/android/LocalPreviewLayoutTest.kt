@@ -60,6 +60,7 @@ class LocalPreviewLayoutTest {
 
     private fun assertNoticeAndMotionControl() {
         composeRule.onNodeWithText(notice).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(DEFAULT_PREVIEW_BOTTOM_CAPTION).performScrollTo().assertIsDisplayed()
         composeRule.onNode(hasText("Animuj") or hasText("Wyłącz animację")).performScrollTo().assertIsDisplayed()
     }
 
