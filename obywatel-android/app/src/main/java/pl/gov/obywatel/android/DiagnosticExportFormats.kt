@@ -29,7 +29,7 @@ internal data class DiagnosticExportSnapshot(
     }
 }
 
-private const val DIAGNOSTIC_EXPORT_VERSION = 1
+private const val DIAGNOSTIC_EXPORT_VERSION = 2
 private const val MAX_DIAGNOSTIC_EXPORT_BYTES = 8 * 1024 * 1024
 
 /** Export only the existing typed, sanitized process-local diagnostic records. */
@@ -77,6 +77,9 @@ private fun diagnosticExportJson(snapshot: DiagnosticExportSnapshot, events: Lis
             put("error", event.error?.name ?: JSONObject.NULL)
             put("httpStatus", event.httpStatus ?: JSONObject.NULL)
             put("operationId", event.operationId ?: JSONObject.NULL)
+            put("network", event.network?.let(DiagnosticMetricJson::network) ?: JSONObject.NULL)
+            put("llmMetrics", event.llmMetrics?.let(DiagnosticMetricJson::llm) ?: JSONObject.NULL)
+            put("memorySample", event.memorySample?.let(DiagnosticMetricJson::memory) ?: JSONObject.NULL)
             put("reportLine", event.reportLine())
         })
     }
@@ -108,7 +111,9 @@ private fun diagnosticExportCsv(snapshot: DiagnosticExportSnapshot, events: List
         row(listOf("version", "scope", "event_buffer_evictions", "notification_buffer_evictions",
             "sequence", "timestamp_millis", "timestamp_utc", "level", "component", "protocol",
             "stage", "outcome", "auth", "port", "elapsed_millis", "error", "http_status",
-            "operation_id", "report_line"))
+            "operation_id", "network_availability", "network_transports", "output_tokens",
+            "generation_wall_ms", "first_native_token_ms", "managed_used_bytes", "managed_limit_bytes",
+            "native_allocated_bytes", "process_pss_kib", "report_line"))
         events.forEach { event ->
             row(listOf(DIAGNOSTIC_EXPORT_VERSION.toString(), snapshot.scope.name,
                 snapshot.eventBufferEvictions.toString(), snapshot.notificationBufferEvictions.toString(),
@@ -117,6 +122,11 @@ private fun diagnosticExportCsv(snapshot: DiagnosticExportSnapshot, events: List
                 event.component.name, event.protocol.name, event.stage.name, event.outcome.name,
                 event.auth.name, event.port?.toString().orEmpty(), event.elapsedMillis?.toString().orEmpty(),
                 event.error?.name.orEmpty(), event.httpStatus?.toString().orEmpty(),
-                event.operationId?.toString().orEmpty(), event.reportLine()))
+                event.operationId?.toString().orEmpty(), event.network?.availability?.name.orEmpty(),
+                event.network?.transports?.map { it.name }?.sorted()?.joinToString(",").orEmpty(),
+                event.llmMetrics?.outputTokens?.toString().orEmpty(), event.llmMetrics?.generationMillis?.toString().orEmpty(),
+                event.llmMetrics?.firstTokenMillis?.toString().orEmpty(), event.memorySample?.managedUsedBytes?.toString().orEmpty(),
+                event.memorySample?.managedLimitBytes?.toString().orEmpty(), event.memorySample?.nativeAllocatedBytes?.toString().orEmpty(),
+                event.memorySample?.processPssKiB?.toString().orEmpty(), event.reportLine()))
         }
     }
