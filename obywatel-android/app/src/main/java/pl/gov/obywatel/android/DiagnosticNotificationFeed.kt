@@ -56,7 +56,10 @@ internal fun unreadDiagnosticCount(state: DiagnosticState): Int =
     }
 
 @Composable
-internal fun DiagnosticNotificationFeed(log: DiagnosticBuffer = AppDiagnostics.log) {
+internal fun DiagnosticNotificationFeed(
+    log: DiagnosticBuffer = AppDiagnostics.log,
+    onOpenModule: ((DiagnosticModuleDestination) -> Unit)? = null
+) {
     val state by log.state.collectAsState()
     if (!developerDiagnosticsEnabled(state.level)) return
     val clipboard = LocalClipboardManager.current
@@ -151,6 +154,10 @@ internal fun DiagnosticNotificationFeed(log: DiagnosticBuffer = AppDiagnostics.l
                         if (event.level != DiagnosticLevel.VERBOSE && event.sequence > state.acknowledgedNotificationSequence)
                             Text("Nowe", style = MaterialTheme.typography.labelSmall)
                         Text(event.reportLine(), style = MaterialTheme.typography.bodySmall)
+                        val destination = diagnosticModuleDestination(event.component)
+                        if (destination != null && onOpenModule != null) {
+                            TextButton(onClick = { onOpenModule(destination) }) { Text(destination.label) }
+                        }
                     }
                 }
             }
