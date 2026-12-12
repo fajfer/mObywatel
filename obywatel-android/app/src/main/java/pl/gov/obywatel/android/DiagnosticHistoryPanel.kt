@@ -22,6 +22,7 @@ internal fun DiagnosticHistoryPanel(level: DiagnosticLevel) {
     Text("Szyfrowana historia diagnostyczna", style = MaterialTheme.typography.titleSmall)
     Text("Domyślnie wyłączona po każdym uruchomieniu. Osobna zgoda obejmuje odczyt zapisanej historii i nowe DEBUG/ERROR, nie wcześniejsze zdarzenia bieżącego procesu. Zapis partiami do prywatnego katalogu: do 2000 zdarzeń, 2 MiB i 7 dni (retencja przy odczycie/zapisie). Nie jest pełną historią ani kopią dokumentów.",
         style = MaterialTheme.typography.bodySmall)
+    if (state.cleared) Text("Zapisana historia została usunięta.", style = MaterialTheme.typography.bodySmall)
     if (state.failed) Text("Nie ukończono operacji magazynu. Utrwalanie jest wyłączone; bieżący rejestr działa niezależnie.",
         color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
     OutlinedButton(modifier = Modifier.fillMaxWidth().testTag("diagnostics-history-enable"),
