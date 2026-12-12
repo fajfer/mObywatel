@@ -91,6 +91,34 @@ class DiagnosticNotificationFeedTest {
         assertEquals(0L, log.state.value.evictedNotificationEvents)
     }
 
+    @Test fun acknowledgingSnapshotNeverMarksConcurrentArrivalsReadOrDeletesEvents() {
+        val log = DiagnosticBuffer(capacity = 2, notificationCapacity = 8).apply { setLevel(DiagnosticLevel.VERBOSE) }
+        record(log, DiagnosticLevel.DEBUG, DiagnosticComponent.MAIL)
+        record(log, DiagnosticLevel.ERROR, DiagnosticComponent.CARDDAV)
+        val seen = diagnosticNotificationEvents(log.state.value).first().sequence
+        record(log, DiagnosticLevel.DEBUG, DiagnosticComponent.AI)
+        record(log, DiagnosticLevel.VERBOSE, DiagnosticComponent.APP)
+        log.acknowledgeNotifications(seen)
+        val state = log.state.value
+        assertEquals(3, diagnosticNotificationEvents(state).size)
+        assertEquals(DiagnosticComponent.AI, diagnosticNotificationEvents(state, unreadOnly = true).single().component)
+        assertEquals(1, diagnosticNotificationEvents(state, includeVerbose = true, unreadOnly = true).size)
+        log.acknowledgeNotifications(seen - 1)
+        assertEquals(seen, log.state.value.acknowledgedNotificationSequence)
+        assertEquals(3, log.state.value.notificationEvents.size)
+    }
+
+    @Test fun clearAndReopenDoNotMarkFutureNotificationsRead() {
+        val log = DiagnosticBuffer().apply { setLevel(DiagnosticLevel.DEBUG) }
+        record(log, DiagnosticLevel.ERROR, DiagnosticComponent.MAIL)
+        log.acknowledgeNotifications(Long.MAX_VALUE)
+        assertTrue(diagnosticNotificationEvents(log.state.value, unreadOnly = true).isEmpty())
+        log.clear()
+        record(log, DiagnosticLevel.ERROR, DiagnosticComponent.MAIL)
+        assertEquals(1, diagnosticNotificationEvents(log.state.value, unreadOnly = true).size)
+        assertEquals(1, log.state.value.notificationEvents.size)
+    }
+
     @Test fun disablingAndClearingNeverProduceNotificationsOrMutateLog() {
         val log = DiagnosticBuffer(2).apply { setLevel(DiagnosticLevel.DEBUG) }
         repeat(3) { record(log, DiagnosticLevel.DEBUG, DiagnosticComponent.MAIL) }

@@ -60,7 +60,8 @@ internal data class DiagnosticState(
     val events: List<DiagnosticEvent> = emptyList(),
     val evictedEvents: Long = 0,
     val notificationEvents: List<DiagnosticEvent> = events.filter { it.level == DiagnosticLevel.DEBUG || it.level == DiagnosticLevel.ERROR },
-    val evictedNotificationEvents: Long = 0
+    val evictedNotificationEvents: Long = 0,
+    val acknowledgedNotificationSequence: Long = 0
 )
 
 /** Process-local, bounded, thread-safe diagnostic buffer. Never writes to logcat or network. */
@@ -76,7 +77,17 @@ internal class DiagnosticBuffer(private val capacity: Int = 300, private val not
 
     @Synchronized fun clear() {
         mutable.value = mutable.value.copy(events = emptyList(), evictedEvents = 0,
-            notificationEvents = emptyList(), evictedNotificationEvents = 0)
+            notificationEvents = emptyList(), evictedNotificationEvents = 0,
+            acknowledgedNotificationSequence = sequence)
+    }
+
+    /** Acknowledge only the snapshot explicitly seen by the user; concurrent arrivals remain new. */
+    @Synchronized fun acknowledgeNotifications(upTo: Long) {
+        val current = mutable.value
+        val latest = current.notificationEvents.lastOrNull()?.sequence ?: return
+        val acknowledged = upTo.coerceAtMost(latest).coerceAtLeast(current.acknowledgedNotificationSequence)
+        if (acknowledged != current.acknowledgedNotificationSequence)
+            mutable.value = current.copy(acknowledgedNotificationSequence = acknowledged)
     }
 
     @Synchronized fun record(
