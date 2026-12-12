@@ -45,6 +45,7 @@ internal fun DiagnosticNotificationFeed(log: DiagnosticBuffer = AppDiagnostics.l
     var outcome by remember { mutableStateOf<DiagnosticOutcome?>(null) }
     var unreadOnly by remember { mutableStateOf(false) }
     var limit by remember { mutableIntStateOf(30) }
+    var groupByOperation by remember { mutableStateOf(false) }
     val verboseVisible = includeVerbose && state.level == DiagnosticLevel.VERBOSE
     val entries = remember(state, verboseVisible) { diagnosticNotificationEvents(state, verboseVisible) }
     val effectiveLevel = selectedLevel.takeUnless { it == DiagnosticLevel.VERBOSE && !verboseVisible }
@@ -99,17 +100,32 @@ internal fun DiagnosticNotificationFeed(log: DiagnosticBuffer = AppDiagnostics.l
             clipboard.setText(AnnotatedString(diagnosticReport(allNotifications.asReversed())))
         }) { Text("Kopiuj wszystkie DEBUG i ERROR (${allNotifications.size})") }
         if (visible.isEmpty()) Text("Brak powiadomień diagnostycznych.")
-        visible.take(limit).forEach { event ->
-            key(event.sequence) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Checkbox(checked = groupByOperation, onCheckedChange = { groupByOperation = it },
+                modifier = Modifier.testTag("notification-group-operation"))
+            Text("Grupuj widoczne komunikaty według operacji")
+        }
+        val groups = remember(visible, limit, groupByOperation) {
+            groupDiagnosticNotifications(visible.take(limit), groupByOperation)
+        }
+        groups.forEach { group ->
+            key(group.events.first().sequence) {
                 Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                     Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("${event.level} · ${event.component.name} · ${event.stage.name}",
+                        group.operationId?.let {
+                            Text("Operacja $it · ${group.events.size} zdarzeń",
+                                fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                        }
+                        group.events.forEachIndexed { index, event ->
+                            if (index > 0) HorizontalDivider()
+                            Text("${event.level} · ${event.component.name} · ${event.stage.name}",
                             fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium,
                             color = if (event.level == DiagnosticLevel.ERROR) MaterialTheme.colorScheme.error
                             else MaterialTheme.colorScheme.onSurfaceVariant)
                         if (event.level != DiagnosticLevel.VERBOSE && event.sequence > state.acknowledgedNotificationSequence)
                             Text("Nowe", style = MaterialTheme.typography.labelSmall)
-                        Text(event.reportLine(), style = MaterialTheme.typography.bodySmall)
+                            Text(event.reportLine(), style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
             }
