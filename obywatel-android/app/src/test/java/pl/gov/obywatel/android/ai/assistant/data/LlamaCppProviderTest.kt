@@ -46,9 +46,27 @@ class LlamaCppProviderTest {
             DiagnosticStage.LLM_TOKEN_GENERATION, DiagnosticStage.LLM_NATIVE_RELEASE),
             log.state.value.events.map { it.stage })
         assertTrue(log.state.value.events.all { it.outcome == DiagnosticOutcome.OK })
+        val measurement = requireNotNull(log.state.value.events.single {
+            it.stage == DiagnosticStage.LLM_TOKEN_GENERATION
+        }.llmMetrics)
+        assertEquals(1, measurement.outputTokens)
+        assertNotNull(measurement.firstTokenMillis)
+        assertTrue(requireNotNull(measurement.firstTokenMillis) <= measurement.generationMillis)
         assertFalse(log.report().contains("private-output"))
         assertFalse(log.report().contains("synthetic.gguf"))
         assertFalse(log.report().contains("Synthetic test"))
+    }
+
+    @Test fun emptyGenerationHasNoFirstTokenMeasurement() = runBlocking {
+        val log = DiagnosticBuffer().apply { setLevel(DiagnosticLevel.DEBUG) }
+        val events = LlamaCppProvider(source(), { FakeBridge(emptyList()) }, diagnosticLog = log)
+            .generate(request()).toList()
+        assertTrue(events.last() is LlmEvent.Completed)
+        val measurement = requireNotNull(log.state.value.events.single {
+            it.stage == DiagnosticStage.LLM_TOKEN_GENERATION
+        }.llmMetrics)
+        assertEquals(0, measurement.outputTokens)
+        assertNull(measurement.firstTokenMillis)
     }
 
     @Test fun diagnosticLoadFailureDoesNotClaimContextOrGeneration() = runBlocking {
