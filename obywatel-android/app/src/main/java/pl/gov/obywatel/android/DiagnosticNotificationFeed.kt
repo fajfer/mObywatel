@@ -88,7 +88,7 @@ internal fun DiagnosticNotificationFeed(
     Column(Modifier.fillMaxWidth().testTag("developer-notification-feed"),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Powiadomienia diagnostyczne", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text("Tryb programisty — DEBUG i ERROR, wszystkie moduły. Osobny bufor do ${state.notificationCapacity} komunikatów DEBUG/ERROR bieżącej sesji, także z pracy w tle w głównym procesie. VERBOSE nie wypiera tych komunikatów. Restart procesu usuwa historię.",
+        Text("Tryb programisty — DEBUG i ERROR, wszystkie moduły. Osobny bufor do ${state.notificationCapacity} komunikatów DEBUG/ERROR bieżącej sesji, także z pracy w tle w głównym procesie. VERBOSE nie wypiera tych komunikatów. Restart procesu usuwa bieżący bufor; opcjonalna szyfrowana historia jest dostępna osobno w ustawieniach diagnostyki.",
             style = MaterialTheme.typography.bodySmall)
         Text("DEBUG: ${entries.count { it.level == DiagnosticLevel.DEBUG }} · ERROR: ${entries.count { it.level == DiagnosticLevel.ERROR }}",
             style = MaterialTheme.typography.bodySmall)
