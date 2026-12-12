@@ -55,16 +55,26 @@ internal fun mergeDiagnosticHistory(vararg snapshots: List<StoredDiagnosticEvent
     return result.values.toList()
 }
 
+internal data class DiagnosticHistorySnapshot(
+    val observedAtMillis: Long,
+    val events: List<StoredDiagnosticEvent>
+) {
+    init { require(observedAtMillis >= 0) }
+}
+
 internal object DiagnosticHistoryCodec {
     const val MAX_EVENTS = 2000
     private const val VERSION = 1
     private val fields = setOf("session", "sequence", "timestamp", "level", "component",
         "protocol", "stage", "outcome", "auth", "port", "elapsed", "error", "http", "operation")
 
-    fun encode(events: List<StoredDiagnosticEvent>): ByteArray {
-        require(events.size <= MAX_EVENTS)
+    fun encode(events: List<StoredDiagnosticEvent>): ByteArray =
+        encodeSnapshot(DiagnosticHistorySnapshot(events.maxOfOrNull { it.timestampMillis } ?: 0L, events))
+
+    fun encodeSnapshot(snapshot: DiagnosticHistorySnapshot): ByteArray {
+        require(snapshot.events.size <= MAX_EVENTS)
         val rows = JSONArray()
-        mergeDiagnosticHistory(events).forEach { e ->
+        mergeDiagnosticHistory(snapshot.events).forEach { e ->
             rows.put(JSONObject().apply {
                 put("session", e.identity.sessionId.toString())
                 put("sequence", e.identity.sequence)
@@ -82,7 +92,8 @@ internal object DiagnosticHistoryCodec {
                 put("operation", e.operationId ?: JSONObject.NULL)
             })
         }
-        val bytes = JSONObject().put("version", VERSION).put("events", rows).toString().toByteArray(Charsets.UTF_8)
+        val bytes = JSONObject().put("version", VERSION).put("observedAt", snapshot.observedAtMillis)
+            .put("events", rows).toString().toByteArray(Charsets.UTF_8)
         if (bytes.size > DiagnosticHistoryStore.MAX_PLAIN_BYTES) {
             bytes.fill(0)
             error("Diagnostic history too large")
@@ -90,7 +101,9 @@ internal object DiagnosticHistoryCodec {
         return bytes
     }
 
-    fun decode(bytes: ByteArray): List<StoredDiagnosticEvent> {
+    fun decode(bytes: ByteArray): List<StoredDiagnosticEvent> = decodeSnapshot(bytes).events
+
+    fun decodeSnapshot(bytes: ByteArray): DiagnosticHistorySnapshot {
         require(bytes.size <= DiagnosticHistoryStore.MAX_PLAIN_BYTES)
         val raw = Charsets.UTF_8.newDecoder()
             .onMalformedInput(CodingErrorAction.REPORT)
@@ -99,11 +112,11 @@ internal object DiagnosticHistoryCodec {
         val tokener = JSONTokener(raw)
         val root = tokener.nextValue() as? JSONObject ?: error("Invalid diagnostic history")
         require(tokener.nextClean().code == 0)
-        require(root.keys().asSequence().toSet() == setOf("version", "events"))
+        require(root.keys().asSequence().toSet() == setOf("version", "observedAt", "events"))
         require(integer(root, "version") == VERSION.toLong())
         val rows = root.get("events") as? JSONArray ?: error("Invalid diagnostic history events")
         require(rows.length() <= MAX_EVENTS)
-        return mergeDiagnosticHistory((0 until rows.length()).map { index ->
+        val events = mergeDiagnosticHistory((0 until rows.length()).map { index ->
             val row = rows.get(index) as? JSONObject ?: error("Invalid diagnostic history event")
             require(row.keys().asSequence().toSet() == fields)
             val sessionText = string(row, "session")
@@ -125,6 +138,7 @@ internal object DiagnosticHistoryCodec {
                 optionalLong(row, "operation")
             )
         })
+        return DiagnosticHistorySnapshot(integer(root, "observedAt"), events)
     }
 
     private fun string(row: JSONObject, field: String): String =
@@ -146,7 +160,10 @@ internal object DiagnosticHistoryCodec {
         }
 }
 
-internal fun restoreDiagnosticHistory(store: DiagnosticHistoryStore): List<StoredDiagnosticEvent> {
-    val bytes = store.read() ?: return emptyList()
-    return try { DiagnosticHistoryCodec.decode(bytes) } finally { bytes.fill(0) }
+internal fun restoreDiagnosticHistorySnapshot(store: DiagnosticHistoryStore): DiagnosticHistorySnapshot {
+    val bytes = store.read() ?: return DiagnosticHistorySnapshot(0L, emptyList())
+    return try { DiagnosticHistoryCodec.decodeSnapshot(bytes) } finally { bytes.fill(0) }
 }
+
+internal fun restoreDiagnosticHistory(store: DiagnosticHistoryStore): List<StoredDiagnosticEvent> =
+    restoreDiagnosticHistorySnapshot(store).events
