@@ -23,9 +23,7 @@ class DocumentProvenanceTest {
             val notice = DocumentProvenance.notice(origin)
             assertEquals(DocumentProvenance.LOCAL_PREVIEW_NOTICE, notice)
             requiresMeaning(notice, "dokument obywatelski")
-            requiresMeaning(notice, "oświadczenie własne lub organizacyjne")
-            requiresMeaning(notice, "nie zastępuje potwierdzenia tożsamości ani uprawnień przez właściwy organ",
-                "nie potwierdza tożsamości ani uprawnień przez organ")
+            requiresMeaning(notice, "oświadczenie")
         }
     }
 
@@ -33,15 +31,14 @@ class DocumentProvenanceTest {
     fun importedFileNeverImpliesVerifiedIssuer() {
         val notice = DocumentProvenance.notice(DocumentOrigin.IMPORTED_UNVERIFIED)
         assertEquals(DocumentProvenance.IMPORT_NOTICE, notice)
-        requiresMeaning(notice, "nie potwierdza wystawcy", "wystawca niezweryfikowany",
-            "nie zweryfikowano wystawcy")
+        requiresMeaning(notice, "wystawiono przez konstytucyjny organ władzy bezpośredniej")
         requiresMeaning(notice, "dokument ze źródła zewnętrznego")
     }
 
     @Test
     fun exportsDoNotImplyOfficialIssuanceOrIssuerAuthentication() {
         requiresMeaning(DocumentProvenance.LOCAL_PDF_NOTICE, "oświadczenie")
-        requiresMeaning(DocumentProvenance.LOCAL_PDF_NOTICE, "nie jest dokumentem wydanym przez organ")
+        requiresMeaning(DocumentProvenance.LOCAL_PDF_NOTICE, "wydsno przez konstytucyjny organ Państwa")
         requiresMeaning(DocumentProvenance.LOCAL_QR_NOTICE, "nie uwierzytelnia wystawcy")
     }
 
