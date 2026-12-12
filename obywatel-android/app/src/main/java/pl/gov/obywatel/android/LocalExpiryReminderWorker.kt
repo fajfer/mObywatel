@@ -29,10 +29,18 @@ import java.util.concurrent.TimeUnit
 class LocalExpiryReminderWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         try {
-            if (!LocalExpiryReminderScheduler.isEnabled(applicationContext) ||
-                !LocalExpiryReminderScheduler.canNotify(applicationContext)) return@withContext Result.success()
-            val profile = DemoIdentityStore.loadStrict(applicationContext)
-            val entries = LocalExpiryReminderPlanner.entries(profile, LocalDate.now())
+            if (!LocalExpiryReminderScheduler.isEnabled(applicationContext)) {
+                recordLocalDecision(LocalOperationDecision.NOTIFICATIONS_DISABLED)
+                return@withContext Result.success()
+            }
+            if (!LocalExpiryReminderScheduler.canNotify(applicationContext)) {
+                recordLocalDecision(LocalOperationDecision.NOTIFICATIONS_UNAVAILABLE)
+                return@withContext Result.success()
+            }
+            val entries = observeCommunication(DiagnosticComponent.NOTIFICATIONS, DiagnosticProtocol.LOCAL, DiagnosticStage.NOTIFICATION_PLAN) {
+                val profile = DemoIdentityStore.loadStrict(applicationContext)
+                LocalExpiryReminderPlanner.entries(profile, LocalDate.now())
+            }
             LocalExpiryReminderScheduler.deliver(applicationContext, entries)
             Result.success()
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -85,29 +93,47 @@ internal object LocalExpiryReminderScheduler {
     fun ensureScheduled(context: Context) {
         if (!isEnabled(context)) return
         val request = PeriodicWorkRequestBuilder<LocalExpiryReminderWorker>(24, TimeUnit.HOURS).build()
-        WorkManager.getInstance(context.applicationContext)
-            .enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.KEEP, request)
+        observeCommunication(DiagnosticComponent.NOTIFICATIONS, DiagnosticProtocol.LOCAL, DiagnosticStage.NOTIFICATION_SCHEDULE) {
+            WorkManager.getInstance(context.applicationContext)
+                .enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.KEEP, request)
+        }
     }
 
     @Synchronized
     @SuppressLint("MissingPermission")
     fun deliver(context: Context, entries: List<LocalExpiryEntry>) {
-        if (!isEnabled(context) || !canNotify(context)) return
+        if (!isEnabled(context)) {
+            recordLocalDecision(LocalOperationDecision.NOTIFICATIONS_DISABLED)
+            return
+        }
+        if (!canNotify(context)) {
+            recordLocalDecision(LocalOperationDecision.NOTIFICATIONS_UNAVAILABLE)
+            return
+        }
         val preferences = prefs(context)
         val delivered = preferences.getStringSet(DELIVERED, emptySet()).orEmpty().toSet()
         val retained = LocalExpiryReminderPlanner.retainedTokens(entries, delivered)
         val due = LocalExpiryReminderPlanner.due(entries, retained)
         if (due.isEmpty()) {
-            if (retained != delivered) check(preferences.edit().putStringSet(DELIVERED, retained).commit())
+            if (retained != delivered) observeCommunication(DiagnosticComponent.NOTIFICATIONS, DiagnosticProtocol.LOCAL, DiagnosticStage.NOTIFICATION_STORE) {
+                check(preferences.edit().putStringSet(DELIVERED, retained).commit())
+            }
+            recordLocalDecision(LocalOperationDecision.NOTIFICATIONS_NONE_DUE)
             return
         }
 
-        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        val manager = context.getSystemService(NotificationManager::class.java) ?: run {
+            recordLocalDecision(LocalOperationDecision.NOTIFICATIONS_UNAVAILABLE)
+            return
+        }
         val channel = NotificationChannel(CHANNEL, "Przypomnienia lokalne", NotificationManager.IMPORTANCE_DEFAULT)
         channel.description = "Ogólne przypomnienia o terminach zapisanych w aplikacji."
         channel.lockscreenVisibility = Notification.VISIBILITY_SECRET
         manager.createNotificationChannel(channel)
-        if (!canNotify(context)) return
+        if (!canNotify(context)) {
+            recordLocalDecision(LocalOperationDecision.NOTIFICATIONS_UNAVAILABLE)
+            return
+        }
         val pending = PendingIntent.getActivity(context, 0,
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -119,10 +145,18 @@ internal object LocalExpiryReminderScheduler {
             .setAutoCancel(true)
             .setContentIntent(pending)
             .build()
-        NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
-        check(preferences.edit().putStringSet(DELIVERED, retained + due).commit())
+        observeCommunication(DiagnosticComponent.NOTIFICATIONS, DiagnosticProtocol.LOCAL, DiagnosticStage.NOTIFICATION_SYSTEM_DELIVERY) {
+            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+        }
+        observeCommunication(DiagnosticComponent.NOTIFICATIONS, DiagnosticProtocol.LOCAL, DiagnosticStage.NOTIFICATION_STORE) {
+            check(preferences.edit().putStringSet(DELIVERED, retained + due).commit())
+        }
         // Mirror the existing delivered reminder into the inbox, without exposing document data.
-        runCatching { AppNotificationInbox.add(context, InboxCategory.SYSTEM,
-            "Przypomnienie o terminach dokumentów", "Sprawdź sekcję Terminy dokumentów w aplikacji.") }
+        runCatching {
+            observeCommunication(DiagnosticComponent.NOTIFICATIONS, DiagnosticProtocol.LOCAL, DiagnosticStage.NOTIFICATION_MIRROR) {
+                AppNotificationInbox.add(context, InboxCategory.SYSTEM,
+                    "Przypomnienie o terminach dokumentów", "Sprawdź sekcję Terminy dokumentów w aplikacji.")
+            }
+        }
     }
 }

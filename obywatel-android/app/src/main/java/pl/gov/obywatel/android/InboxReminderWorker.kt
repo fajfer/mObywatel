@@ -26,31 +26,46 @@ internal object InboxReminderScheduler {
         val work = OneTimeWorkRequestBuilder<InboxReminderWorker>()
             .setInputData(workDataOf("id" to id))
             .setInitialDelay(delay, TimeUnit.MILLISECONDS).build()
-        WorkManager.getInstance(context).enqueueUniqueWork("inbox-reminder-$id", ExistingWorkPolicy.REPLACE, work)
+        observeCommunication(DiagnosticComponent.NOTIFICATIONS, DiagnosticProtocol.LOCAL, DiagnosticStage.NOTIFICATION_SCHEDULE) {
+            WorkManager.getInstance(context).enqueueUniqueWork("inbox-reminder-$id", ExistingWorkPolicy.REPLACE, work)
+        }
     }
     fun cancel(context: Context, id: String) {
-        WorkManager.getInstance(context).cancelUniqueWork("inbox-reminder-$id")
+        observeCommunication(DiagnosticComponent.NOTIFICATIONS, DiagnosticProtocol.LOCAL, DiagnosticStage.NOTIFICATION_CANCEL) {
+            WorkManager.getInstance(context).cancelUniqueWork("inbox-reminder-$id")
+        }
     }
 
     @SuppressLint("MissingPermission")
     fun notifyGeneric(context: Context) {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context,
-                Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+                Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            recordLocalDecision(LocalOperationDecision.NOTIFICATIONS_PERMISSION_DENIED)
+            return
+        }
         val compat = NotificationManagerCompat.from(context)
-        if (!compat.areNotificationsEnabled()) return
-        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        if (!compat.areNotificationsEnabled()) {
+            recordLocalDecision(LocalOperationDecision.NOTIFICATIONS_UNAVAILABLE)
+            return
+        }
+        val manager = context.getSystemService(NotificationManager::class.java) ?: run {
+            recordLocalDecision(LocalOperationDecision.NOTIFICATIONS_UNAVAILABLE)
+            return
+        }
         val channel = NotificationChannel("app-inbox", "Powiadomienia aplikacji", NotificationManager.IMPORTANCE_DEFAULT)
         channel.lockscreenVisibility = Notification.VISIBILITY_SECRET
         manager.createNotificationChannel(channel)
         val pending = PendingIntent.getActivity(context, 60401,
             Intent(context, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        observeCommunication(DiagnosticComponent.NOTIFICATIONS, DiagnosticProtocol.LOCAL, DiagnosticStage.NOTIFICATION_SYSTEM_DELIVERY) {
         compat.notify(60401, NotificationCompat.Builder(context, "app-inbox")
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle("Nowe powiadomienie")
             .setContentText("Otwórz aplikację i sprawdź skrzynkę powiadomień.")
             .setVisibility(NotificationCompat.VISIBILITY_SECRET).setAutoCancel(true)
             .setContentIntent(pending).build())
+        }
     }
 }
 
@@ -58,9 +73,12 @@ class InboxReminderWorker(context: Context, params: WorkerParameters) : Coroutin
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val id = inputData.getString("id") ?: return@withContext Result.failure()
         try {
-            if (AppNotificationInbox.markDue(applicationContext, id, System.currentTimeMillis())) {
-                runCatching { InboxReminderScheduler.notifyGeneric(applicationContext) }
+            val marked = observeCommunication(DiagnosticComponent.NOTIFICATIONS, DiagnosticProtocol.LOCAL, DiagnosticStage.NOTIFICATION_MARK_DUE) {
+                AppNotificationInbox.markDue(applicationContext, id, System.currentTimeMillis())
             }
+            if (marked) {
+                runCatching { InboxReminderScheduler.notifyGeneric(applicationContext) }
+            } else recordLocalDecision(LocalOperationDecision.NOTIFICATIONS_NONE_DUE)
             Result.success()
         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
         catch (_: Exception) { if (runAttemptCount < 3) Result.retry() else Result.failure() }
