@@ -33,7 +33,12 @@ internal fun <T> observeMailData(
     stage: DiagnosticStage,
     log: DiagnosticBuffer = AppDiagnostics.log,
     block: () -> T
-): T = observeCommunication(DiagnosticComponent.MAIL, mailDiagnosticEndpoint(account).protocol, stage, log, block)
+): T = try {
+    observeCommunication(DiagnosticComponent.MAIL, mailDiagnosticEndpoint(account).protocol, stage, log, block)
+} catch (limit: MailAttachmentLimitExceeded) {
+    if (stage == DiagnosticStage.MAIL_ATTACHMENT_READ) recordMailAttachmentLimit(account, log)
+    throw limit
+}
 
 internal fun recordMailAttachmentLimit(
     account: MailAccountConfig,
