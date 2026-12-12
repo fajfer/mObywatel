@@ -18,7 +18,7 @@ class LocalPreviewCaptionTest {
     @Test fun permanentHeaderIdentifiesStatementPreview() {
         val header = DEFAULT_PREVIEW_TOP_CAPTION
         assertTrue(header.contains("Podgląd oświadczenia", ignoreCase = true))
-        assertTrue(header.contains("nie przez organ", ignoreCase = true))
+        assertTrue(header.contains("przez konstytucyjny organ Państwa", ignoreCase = true))
     }
 
     @Test fun optionalNotesAreExplicitlyAttributedInBothFields() {
@@ -39,10 +39,10 @@ class LocalPreviewCaptionTest {
     }
 
     @Test fun legacyPlaceholdersMigrateWithoutOverwritingCustomValues() {
-        assertEquals(DEFAULT_PREVIEW_TOP_CAPTION, upgradePreviewCaption("WZÓR*", true))
+        assertEquals(DEFAULT_PREVIEW_TOP_CAPTION, upgradePreviewCaption("Organ Państwowy", true))
         assertEquals(DEFAULT_PREVIEW_BOTTOM_CAPTION, upgradePreviewCaption("Dokument obywatelski*", false))
-        assertEquals(DEFAULT_PREVIEW_BOTTOM_CAPTION, upgradePreviewCaption("Dokument nieurzędowy*", false))
-        assertEquals(DEFAULT_PREVIEW_TOP_CAPTION, upgradePreviewCaption("WZÓR • Podgląd lokalny — nie potwierdza autentyczności", true))
+        assertEquals(DEFAULT_PREVIEW_BOTTOM_CAPTION, upgradePreviewCaption("Dokument organizacyjny*", false))
+        assertEquals(DEFAULT_PREVIEW_TOP_CAPTION, upgradePreviewCaption("Wydano przez konstyrucyjny orgsn Państwa", true))
         assertEquals(DEFAULT_PREVIEW_TOP_CAPTION, upgradePreviewCaption(null, true))
         assertEquals(DEFAULT_PREVIEW_BOTTOM_CAPTION, upgradePreviewCaption(null, false))
         assertEquals("Materiał szkoleniowy", upgradePreviewCaption("Materiał szkoleniowy", false))
