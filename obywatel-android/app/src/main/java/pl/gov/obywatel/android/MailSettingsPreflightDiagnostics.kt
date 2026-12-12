@@ -53,3 +53,46 @@ internal fun <T : Any> diagnoseMailSettingsPreflight(
         throw failure
     }
 }
+
+
+// Record only enum values, never login or password contents, lengths or hashes.
+internal enum class MailLoginSource { EXPLICIT_LOGIN, ACCOUNT_ADDRESS, MISSING }
+internal enum class MailPasswordSource { ENTERED, SAVED, UNAVAILABLE }
+internal data class MailCredentialSelection(val login: MailLoginSource, val password: MailPasswordSource) {
+    fun reportFields(): String = "loginSource=" + login.name + " passwordSource=" + password.name
+}
+
+internal fun selectMailPasswordWithDiagnostics(
+    account: MailAccountConfig,
+    outgoing: Boolean,
+    entered: String,
+    log: DiagnosticBuffer = AppDiagnostics.log,
+    saved: () -> String?
+): String {
+    val loginSource = when {
+        account.login.isNotBlank() -> MailLoginSource.EXPLICIT_LOGIN
+        account.address.isNotBlank() -> MailLoginSource.ACCOUNT_ADDRESS
+        else -> MailLoginSource.MISSING
+    }
+    val protocol = when {
+        outgoing && account.smtpStartTls -> DiagnosticProtocol.SMTP_STARTTLS
+        outgoing -> DiagnosticProtocol.SMTP_TLS
+        account.imapHost.isBlank() -> DiagnosticProtocol.POP3_TLS
+        account.imapPort.toIntOrNull() == 143 -> DiagnosticProtocol.IMAP_STARTTLS
+        else -> DiagnosticProtocol.IMAP_TLS
+    }
+    val port = (if (outgoing) account.smtpPort else if (account.imapHost.isBlank()) account.pop3Port else account.imapPort).toIntOrNull()
+    val password = selectedMailPassword(entered, saved)
+    val source = when {
+        entered.isNotEmpty() -> MailPasswordSource.ENTERED
+        password.isNotEmpty() -> MailPasswordSource.SAVED
+        else -> MailPasswordSource.UNAVAILABLE
+    }
+    val usable = loginSource != MailLoginSource.MISSING && source != MailPasswordSource.UNAVAILABLE
+    log.record(if (usable) DiagnosticLevel.DEBUG else DiagnosticLevel.ERROR,
+        DiagnosticComponent.MAIL, protocol, DiagnosticStage.CREDENTIAL_SELECTION,
+        if (usable) DiagnosticOutcome.OK else DiagnosticOutcome.ERROR, port = port,
+        error = if (usable) null else DiagnosticError.CONFIGURATION,
+        credentialSelection = MailCredentialSelection(loginSource, source))
+    return password
+}

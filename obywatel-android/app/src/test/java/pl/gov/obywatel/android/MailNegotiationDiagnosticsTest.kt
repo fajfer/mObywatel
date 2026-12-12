@@ -50,6 +50,27 @@ class MailNegotiationDiagnosticsTest {
             classifyMailAuthRefusal(DiagnosticProtocol.IMAP_TLS, "unknown [AUTHENTICATIONFAILED]"))
     }
 
+    @Test fun taggedImapRefusalUsesOnlyRecognizedCodes() {
+        assertEquals(MailAuthRefusal.CREDENTIALS_REJECTED,
+            classifyMailAuthRefusal(DiagnosticProtocol.IMAP_TLS, "A001 NO [AUTHENTICATIONFAILED] private"))
+        assertEquals(MailAuthRefusal.AUTHORIZATION_DENIED,
+            classifyMailAuthRefusal(DiagnosticProtocol.IMAP_TLS, "A42 NO [AUTHORIZATIONFAILED] private"))
+        assertEquals(MailAuthRefusal.ENCRYPTION_REQUIRED,
+            classifyMailAuthRefusal(DiagnosticProtocol.IMAP_TLS, "BAD [PRIVACYREQUIRED] private"))
+        assertEquals(MailAuthRefusal.UNSPECIFIED,
+            classifyMailAuthRefusal(DiagnosticProtocol.IMAP_TLS, "generic failure [AUTHENTICATIONFAILED]"))
+    }
+
+    @Test fun negotiationReportSeparatesStageDurations() {
+        val result = MailNegotiationResult(MailTlsSummary(MailTlsVersion.TLS_1_3, MailCipherFamily.AES_GCM),
+            MailCapabilitySummary(mechanisms = setOf(MailAuthMechanism.PLAIN)), 12, 34, 56)
+        assertTrue(result.reportFields().contains("TCP=12ms TLS=34ms CAPABILITY=56ms"))
+        assertTrue(result.reportFields().contains("offeredAuth=PLAIN"))
+        assertEquals("TCP", mailProbeFailureStageLabel(DiagnosticStage.TCP_CONNECT))
+        assertEquals("TLS", mailProbeFailureStageLabel(DiagnosticStage.TLS_HANDSHAKE))
+        assertEquals("CAPABILITY", mailProbeFailureStageLabel(DiagnosticStage.CAPABILITY_DISCOVERY))
+    }
+
     @Test fun tlsVersionsAndCipherFamiliesAreAllowlisted() {
         assertEquals(MailTlsVersion.TLS_1_3, mailTlsVersion("TLSv1.3"))
         assertEquals(MailTlsVersion.TLS_1_2, mailTlsVersion("TLSv1.2"))

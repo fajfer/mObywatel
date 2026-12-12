@@ -14,9 +14,23 @@ import javax.net.ssl.SSLSocketFactory
  * access, messages or credentials. All server text is discarded after parsing. */
 internal data class MailNegotiationResult(
     val tls: MailTlsSummary,
-    val capabilities: MailCapabilitySummary
+    val capabilities: MailCapabilitySummary,
+    val tcpMillis: Long = 0,
+    val tlsMillis: Long = 0,
+    val capabilityMillis: Long = 0
 ) {
-    fun reportFields(): String = tls.reportFields() + " " + capabilities.reportFields()
+    fun reportFields(): String = "TCP=${tcpMillis}ms TLS=${tlsMillis}ms CAPABILITY=${capabilityMillis}ms " +
+        tls.reportFields() + " " + capabilities.reportFields()
+}
+
+internal class MailProbeFailure(val failedStage: DiagnosticStage, cause: Exception) :
+    IOException("Mail negotiation stage failed", cause)
+
+internal fun mailProbeFailureStageLabel(stage: DiagnosticStage): String = when (stage) {
+    DiagnosticStage.TCP_CONNECT -> "TCP"
+    DiagnosticStage.TLS_HANDSHAKE -> "TLS"
+    DiagnosticStage.CAPABILITY_DISCOVERY -> "CAPABILITY"
+    else -> "Konfiguracja"
 }
 
 internal fun supportsMailNegotiationProbe(account: MailAccountConfig, outgoing: Boolean): Boolean =
@@ -28,18 +42,28 @@ internal fun probeMailNegotiation(
     outgoing: Boolean,
     log: DiagnosticBuffer = AppDiagnostics.log
 ): MailNegotiationResult {
-    val config = account.validated()
-    require(supportsMailNegotiationProbe(config, outgoing))
-    val host = if (outgoing) config.smtpHost else config.imapHost
+    // A no-login probe needs only its configured endpoint, not an account or password.
+    require(supportsMailNegotiationProbe(account, outgoing))
+    val host = (if (outgoing) account.smtpHost else account.imapHost).trim()
+    require(host.matches(Regex("[A-Za-z0-9.-]{1,253}")) && host.contains("."))
     val port = if (outgoing) 465 else 993
     val protocol = if (outgoing) DiagnosticProtocol.SMTP_TLS else DiagnosticProtocol.IMAP_TLS
-    val started = System.nanoTime()
+    var started = System.nanoTime()
     fun elapsed() = ((System.nanoTime() - started) / 1_000_000L).coerceAtLeast(0)
-    var stage = DiagnosticStage.TLS_HANDSHAKE
-    log.record(DiagnosticLevel.VERBOSE, DiagnosticComponent.MAIL, protocol, stage, DiagnosticOutcome.START, port = port)
+    var stage = DiagnosticStage.TCP_CONNECT
+    fun begin(next: DiagnosticStage) {
+        stage = next
+        started = System.nanoTime()
+        log.record(DiagnosticLevel.VERBOSE, DiagnosticComponent.MAIL, protocol, stage, DiagnosticOutcome.START, port = port)
+    }
+    begin(DiagnosticStage.TCP_CONNECT)
     try {
         Socket().use { raw ->
             raw.connect(InetSocketAddress(host, port), 5_000)
+            val tcpMillis = elapsed()
+            log.record(DiagnosticLevel.DEBUG, DiagnosticComponent.MAIL, protocol, stage, DiagnosticOutcome.OK,
+                port = port, elapsedMillis = tcpMillis)
+            begin(DiagnosticStage.TLS_HANDSHAKE)
             raw.soTimeout = 5_000
             val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
             (factory.createSocket(raw, host, port, true) as SSLSocket).use { tls ->
@@ -49,10 +73,10 @@ internal fun probeMailNegotiation(
                 // Default system trust and peer hostname validation, no exceptions or fallback.
                 tls.startHandshake()
                 val summary = MailTlsSummary(mailTlsVersion(tls.session.protocol), mailCipherFamily(tls.session.cipherSuite))
+                val tlsMillis = elapsed()
                 log.record(DiagnosticLevel.DEBUG, DiagnosticComponent.MAIL, protocol, stage, DiagnosticOutcome.OK,
-                    port = port, elapsedMillis = elapsed(), tls = summary)
-                stage = DiagnosticStage.CAPABILITY_DISCOVERY
-                log.record(DiagnosticLevel.VERBOSE, DiagnosticComponent.MAIL, protocol, stage, DiagnosticOutcome.START, port = port)
+                    port = port, elapsedMillis = tlsMillis, tls = summary)
+                begin(DiagnosticStage.CAPABILITY_DISCOVERY)
                 val wire = MailProbeWire(tls)
                 val capabilities = if (outgoing) {
                     wire.smtpReply("220")
@@ -65,9 +89,10 @@ internal fun probeMailNegotiation(
                     wire.command("D001 CAPABILITY")
                     parseImapCapabilities(wire.imapCapabilities())
                 }
+                val capabilityMillis = elapsed()
                 log.record(DiagnosticLevel.DEBUG, DiagnosticComponent.MAIL, protocol, stage, DiagnosticOutcome.OK,
-                    port = port, elapsedMillis = elapsed(), mailCapabilities = capabilities)
-                return MailNegotiationResult(summary, capabilities)
+                    port = port, elapsedMillis = capabilityMillis, mailCapabilities = capabilities)
+                return MailNegotiationResult(summary, capabilities, tcpMillis, tlsMillis, capabilityMillis)
             }
         }
     } catch (cancelled: java.util.concurrent.CancellationException) {
@@ -77,7 +102,7 @@ internal fun probeMailNegotiation(
     } catch (failure: Exception) {
         log.record(DiagnosticLevel.ERROR, DiagnosticComponent.MAIL, protocol, stage,
             DiagnosticOutcome.ERROR, port = port, elapsedMillis = elapsed(), error = diagnosticError(failure))
-        throw failure
+        throw MailProbeFailure(stage, failure)
     }
 }
 
