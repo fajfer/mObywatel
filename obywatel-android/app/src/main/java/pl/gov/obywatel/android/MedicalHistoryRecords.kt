@@ -75,7 +75,18 @@ internal fun importMedicalHistoryArchive(context: Context, raw: String) = Medica
 @Composable
 internal fun MedicalHistoryRecordsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    var entries by remember { mutableStateOf(MedicalHistoryStore.load(context)) }
+    var readAttempt by remember { mutableStateOf(0) }
+    val archive = remember(context, readAttempt) { runCatching { MedicalHistoryStore.load(context) } }
+    if (archive.isFailure) {
+        Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Nie można odczytać archiwum", style = MaterialTheme.typography.headlineSmall)
+            Text("Zapis i edycja są zablokowane. Dane nie zostały usunięte. Sprawdź rejestr diagnostyczny.")
+            OutlinedButton(onClick = { readAttempt++ }) { Text("Ponów odczyt") }
+            TextButton(onClick = onBack) { Text("Powrót") }
+        }
+        return
+    }
+    var entries by remember(archive) { mutableStateOf(archive.getOrThrow()) }
     var selectedId by remember { mutableStateOf<String?>(null) }
     var showForm by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("") }
@@ -269,7 +280,8 @@ private object MedicalHistoryStore {
     private const val FILE_NAME = "medical_history_archive.enc"
     private const val KEY_ALIAS = "obywatel_medical_history_aes"
 
-    fun load(context: Context): List<MedicalHistoryEntry> = runCatching {
+    @Synchronized
+    fun load(context: Context): List<MedicalHistoryEntry> {
         val file = File(context.noBackupFilesDir, FILE_NAME)
         if (!file.exists()) {
             recordMedicalArchiveAbsent()
@@ -278,16 +290,16 @@ private object MedicalHistoryStore {
         val bytes = observeMedicalStage(DiagnosticStage.MEDICAL_ARCHIVE_READ) {
             file.readBytes().also { require(it.size > 12) { "Uszkodzony zaszyfrowany plik archiwum." } }
         }
-        val secret = observeMedicalStage(DiagnosticStage.MEDICAL_KEY_ACCESS) { key() }
+        val secret = observeMedicalStage(DiagnosticStage.MEDICAL_KEY_ACCESS) { key(create = false) }
         val plain = observeMedicalStage(DiagnosticStage.MEDICAL_ARCHIVE_DECRYPT) {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, secret, GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
             cipher.doFinal(bytes.copyOfRange(12, bytes.size))
         }
-        try {
+        return try {
             observeMedicalStage(DiagnosticStage.MEDICAL_ARCHIVE_DECODE) {
                 val root = JSONObject(String(plain, Charsets.UTF_8))
-        val array = root.optJSONArray("entries") ?: JSONArray()
+        val array = root.getJSONArray("entries")
         (0 until array.length()).map { i ->
             val item = array.getJSONObject(i)
             val images = item.optJSONArray("images") ?: JSONArray()
@@ -299,9 +311,12 @@ private object MedicalHistoryStore {
         }
             }
         } finally { plain.fill(0) }
-    }.getOrElse { emptyList() }
+    }
 
+    @Synchronized
     fun save(context: Context, entries: List<MedicalHistoryEntry>) {
+        // Never replace an existing unreadable archive, even if a screen loaded earlier.
+        load(context)
         val plain = observeMedicalStage(DiagnosticStage.MEDICAL_ARCHIVE_SERIALIZE) {
         val array = JSONArray()
         entries.forEach { entry ->
@@ -333,6 +348,7 @@ private object MedicalHistoryStore {
     }
 
 
+    @Synchronized
     fun exportArchive(context: Context): String {
         val array = JSONArray()
         load(context).forEach { entry ->
@@ -345,11 +361,12 @@ private object MedicalHistoryStore {
         return JSONObject().put("version", 1).put("entries", array).toString()
     }
 
+    @Synchronized
     fun importArchive(context: Context, raw: String) {
         val imported = observeMedicalStage(DiagnosticStage.MEDICAL_IMPORT_VALIDATE) {
         val root = JSONObject(raw)
         require(root.optInt("version") == 1) { "Nieobsługiwana wersja historii medycznej." }
-        val array = root.optJSONArray("entries") ?: JSONArray()
+        val array = root.getJSONArray("entries")
         (0 until array.length()).map { i ->
             val item = array.getJSONObject(i)
             val images = item.optJSONArray("images") ?: JSONArray()
@@ -367,9 +384,10 @@ private object MedicalHistoryStore {
         save(context, merged.values.toList())
     }
 
-    private fun key(): SecretKey {
+    private fun key(create: Boolean = true): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        check(create) { "Brak istniejącego klucza archiwum." }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
         generator.init(KeyGenParameterSpec.Builder(KEY_ALIAS,
             KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)

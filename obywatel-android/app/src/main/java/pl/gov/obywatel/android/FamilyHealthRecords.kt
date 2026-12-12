@@ -94,7 +94,18 @@ internal fun importFamilyHealthArchive(context: Context, raw: String) = FamilyHe
 @Composable
 internal fun FamilyHealthRecordsScreen(initialSection: String, onBack: () -> Unit, readOnly: Boolean = false) {
     val context = LocalContext.current
-    var children by remember { mutableStateOf(FamilyHealthStore.load(context)) }
+    var readAttempt by remember { mutableStateOf(0) }
+    val archive = remember(context, readAttempt) { runCatching { FamilyHealthStore.load(context) } }
+    if (archive.isFailure) {
+        Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Nie można odczytać archiwum", style = MaterialTheme.typography.headlineSmall)
+            Text("Zapis i edycja są zablokowane. Dane nie zostały usunięte. Sprawdź rejestr diagnostyczny.")
+            OutlinedButton(onClick = { readAttempt++ }) { Text("Ponów odczyt") }
+            TextButton(onClick = onBack) { Text("Powrót") }
+        }
+        return
+    }
+    var children by remember(archive) { mutableStateOf(archive.getOrThrow()) }
     var selectedId by remember { mutableStateOf<String?>(null) }
     var section by remember { mutableStateOf(initialSection) }
     var status by remember { mutableStateOf("") }
@@ -327,8 +338,8 @@ private object FamilyHealthStore {
     private const val FILE_NAME = "family_health_records.enc"
     private const val KEY_ALIAS = "obywatel_family_health_aes"
 
-    fun load(context: Context): List<FamilyChildRecord> =
-        runCatching { loadStrict(context) }.getOrElse { emptyList() }
+    @Synchronized
+    fun load(context: Context): List<FamilyChildRecord> = loadStrict(context)
 
     /** Strict read for backup/restore: corrupted or undecryptable data must never become an empty archive. */
     private fun loadStrict(context: Context): List<FamilyChildRecord> {
@@ -340,7 +351,7 @@ private object FamilyHealthStore {
         val bytes = observeMedicalStage(DiagnosticStage.MEDICAL_ARCHIVE_READ) {
             file.readBytes().also { require(it.size > 12) { "Uszkodzony zaszyfrowany plik danych rodzinnych." } }
         }
-        val secret = observeMedicalStage(DiagnosticStage.MEDICAL_KEY_ACCESS) { key() }
+        val secret = observeMedicalStage(DiagnosticStage.MEDICAL_KEY_ACCESS) { key(create = false) }
         val plain = observeMedicalStage(DiagnosticStage.MEDICAL_ARCHIVE_DECRYPT) {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, secret, GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
@@ -376,7 +387,10 @@ private object FamilyHealthStore {
         } finally { plain.fill(0) }
     }
 
+    @Synchronized
     fun save(context: Context, children: List<FamilyChildRecord>) {
+        // Never replace an existing unreadable archive, even if a screen loaded earlier.
+        loadStrict(context)
         val plain = observeMedicalStage(DiagnosticStage.MEDICAL_ARCHIVE_SERIALIZE) {
         val array = JSONArray()
         children.forEach { child ->
@@ -415,6 +429,7 @@ private object FamilyHealthStore {
     }
 
 
+    @Synchronized
     fun exportArchive(context: Context): String {
         val children = JSONArray()
         loadStrict(context).forEach { child ->
@@ -434,11 +449,12 @@ private object FamilyHealthStore {
         return JSONObject().put("version", 1).put("children", children).toString()
     }
 
+    @Synchronized
     fun importArchive(context: Context, raw: String) {
         val imported = observeMedicalStage(DiagnosticStage.MEDICAL_IMPORT_VALIDATE) {
         val root = JSONObject(raw)
         require(root.optInt("version") == 1) { "Nieobsługiwana wersja archiwum danych rodzinnych." }
-        val array = root.optJSONArray("children") ?: JSONArray()
+        val array = root.getJSONArray("children")
         (0 until array.length()).map { i ->
             val o = array.getJSONObject(i)
             val vaccines = o.optJSONArray("vaccines") ?: JSONArray()
@@ -467,9 +483,10 @@ private object FamilyHealthStore {
         save(context, merged.values.toList())
     }
 
-    private fun key(): SecretKey {
+    private fun key(create: Boolean = true): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        check(create) { "Brak istniejącego klucza archiwum." }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
         generator.init(KeyGenParameterSpec.Builder(KEY_ALIAS,
             KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
