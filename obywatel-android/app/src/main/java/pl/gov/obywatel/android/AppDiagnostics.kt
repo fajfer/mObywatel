@@ -58,12 +58,15 @@ internal data class DiagnosticEvent(
 internal data class DiagnosticState(
     val level: DiagnosticLevel = DiagnosticLevel.ERROR,
     val events: List<DiagnosticEvent> = emptyList(),
-    val evictedEvents: Long = 0
+    val evictedEvents: Long = 0,
+    val notificationEvents: List<DiagnosticEvent> = events.filter { it.level == DiagnosticLevel.DEBUG || it.level == DiagnosticLevel.ERROR },
+    val evictedNotificationEvents: Long = 0,
+    val acknowledgedNotificationSequence: Long = 0
 )
 
 /** Process-local, bounded, thread-safe diagnostic buffer. Never writes to logcat or network. */
-internal class DiagnosticBuffer(private val capacity: Int = 300) {
-    init { require(capacity in 1..1000) }
+internal class DiagnosticBuffer(private val capacity: Int = 300, private val notificationCapacity: Int = capacity) {
+    init { require(capacity in 1..1000); require(notificationCapacity in 1..1000) }
     private var sequence = 0L
     private val mutable = MutableStateFlow(DiagnosticState())
     val state: StateFlow<DiagnosticState> = mutable.asStateFlow()
@@ -73,7 +76,18 @@ internal class DiagnosticBuffer(private val capacity: Int = 300) {
     }
 
     @Synchronized fun clear() {
-        mutable.value = mutable.value.copy(events = emptyList(), evictedEvents = 0)
+        mutable.value = mutable.value.copy(events = emptyList(), evictedEvents = 0,
+            notificationEvents = emptyList(), evictedNotificationEvents = 0,
+            acknowledgedNotificationSequence = sequence)
+    }
+
+    /** Acknowledge only the snapshot explicitly seen by the user; concurrent arrivals remain new. */
+    @Synchronized fun acknowledgeNotifications(upTo: Long) {
+        val current = mutable.value
+        val latest = current.notificationEvents.lastOrNull()?.sequence ?: return
+        val acknowledged = upTo.coerceAtMost(latest).coerceAtLeast(current.acknowledgedNotificationSequence)
+        if (acknowledged != current.acknowledgedNotificationSequence)
+            mutable.value = current.copy(acknowledgedNotificationSequence = acknowledged)
     }
 
     @Synchronized fun record(
@@ -100,8 +114,14 @@ internal class DiagnosticBuffer(private val capacity: Int = 300) {
             protocol, stage, outcome, auth, port?.takeIf { it in 1..65535 },
             elapsedMillis?.coerceAtLeast(0), error, httpStatus?.takeIf { it in 100..599 }, tls,
             mailCapabilities?.let { MailCapabilitySummary(it.capabilities.toSet(), it.mechanisms.toSet()) }, authRefusal, credentialSelection, operationId?.takeIf { it > 0 })
+        val forNotification = level == DiagnosticLevel.DEBUG || level == DiagnosticLevel.ERROR
+        // Record at the producer, including workers without an active screen. VERBOSE cannot evict DEBUG/ERROR.
         mutable.value = current.copy(events = (current.events + event).takeLast(capacity),
-            evictedEvents = current.evictedEvents + if (current.events.size >= capacity) 1L else 0L)
+            evictedEvents = current.evictedEvents + if (current.events.size >= capacity) 1L else 0L,
+            notificationEvents = if (forNotification) (current.notificationEvents + event).takeLast(notificationCapacity)
+                else current.notificationEvents,
+            evictedNotificationEvents = current.evictedNotificationEvents +
+                if (forNotification && current.notificationEvents.size >= notificationCapacity) 1L else 0L)
     }
 
     fun report(): String = state.value.events.joinToString("\n") { it.reportLine() }
@@ -114,7 +134,7 @@ internal object DiagnosticOperationIds {
 }
 
 internal object AppDiagnostics {
-    val log = DiagnosticBuffer()
+    val log = DiagnosticBuffer(notificationCapacity = 1000)
 }
 
 internal fun diagnosticError(failure: Throwable): DiagnosticError {

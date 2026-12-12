@@ -29,7 +29,7 @@ internal fun AppDiagnosticsPanel() {
     Column(Modifier.fillMaxWidth().padding(16.dp).testTag("app-diagnostics-panel"),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Rejestr diagnostyczny", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text("Rejestr lokalny bieżącej sesji. Maksymalnie 300 zdarzeń; restart procesu usuwa historię. Bez haseł, tokenów, adresów, nazw serwerów, treści wiadomości i rozmów AI. Wybierz poziom i wykonaj operację w wybranym module.",
+        Text("Rejestr lokalny bieżącej sesji. Maksymalnie 300 zdarzeń w rejestrze i osobno do 1000 DEBUG/ERROR w powiadomieniach; restart procesu usuwa historię. Bez haseł, tokenów, adresów, nazw serwerów, treści wiadomości i rozmów AI. Wybierz poziom i wykonaj operację w wybranym module.",
             style = MaterialTheme.typography.bodySmall)
         DiagnosticLevel.entries.forEach { level ->
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -89,7 +89,8 @@ internal fun AppDiagnosticsPanel() {
         OutlinedButton(modifier = Modifier.fillMaxWidth(), enabled = filtered.isNotEmpty(), onClick = {
             clipboard.setText(AnnotatedString(diagnosticReport(filtered)))
         }) { Text("Kopiuj widoczne zdarzenia (${filtered.size})") }
-        TextButton(enabled = state.events.isNotEmpty(), onClick = { log.clear() }) { Text("Wyczyść cały rejestr") }
+        TextButton(enabled = state.events.isNotEmpty() || state.notificationEvents.isNotEmpty(), onClick = { log.clear() }) { Text("Wyczyść cały rejestr") }
+        Text("Czyszczenie usuwa również historię powiadomień diagnostycznych.", style = MaterialTheme.typography.bodySmall)
         if (state.events.isEmpty()) Text("Brak zdarzeń. Wykonaj operację lub test w wybranym module.")
         else if (filtered.isEmpty()) Text("Brak zdarzeń spełniających filtry.")
         else {
