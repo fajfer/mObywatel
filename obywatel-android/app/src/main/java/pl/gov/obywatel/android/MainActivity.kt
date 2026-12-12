@@ -1741,9 +1741,9 @@ private fun HomeScreen(onAppearanceChange: (ApplicationAppearance) -> Unit) {
                         }
                     }
                     showCertificates -> CertificateStudioScreen(onBack = { showCertificates = false; showSettingsMenu = true }, onOpenDigitalCertificates = { settingsDocumentEditor = "signed_pdf" })
-                    activeService == "Powiadomienia" -> LocalExpiryRemindersScreen(onBack = { activeService = null })
-                    activeService == "Ostatnie powiadomienia" -> RecentNotificationsScreen(onBack = { activeService = null })
-                    activeService == "Ustawienia powiadomień" -> LocalExpiryRemindersScreen(onBack = { activeService = null; showSettingsMenu = true })
+                    activeService == "Powiadomienia" -> LocalExpiryRemindersScreen(onBack = { activeService = null }, onOpenModule = { activeService = it.route })
+                    activeService == "Ostatnie powiadomienia" -> RecentNotificationsScreen(onBack = { activeService = null }, onOpenModule = { activeService = it.route })
+                    activeService == "Ustawienia powiadomień" -> LocalExpiryRemindersScreen(onBack = { activeService = null; showSettingsMenu = true }, onOpenModule = { activeService = it.route })
                     activeService == "Wiadomości" -> MailInboxScreen(onBack = { activeService = null })
                     activeService == "Ustawienia poczty" -> MailSettingsScreen(onBack = { activeService = null; showSettingsMenu = true })
                     activeService == "Korespondencja urzędowa" -> OfficialMailNotificationScreen(
