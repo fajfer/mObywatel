@@ -34,7 +34,7 @@ class DiagnosticHistoryCodecTest {
         val root = JSONObject(String(DiagnosticHistoryCodec.encode(listOf(event())), Charsets.UTF_8))
         root.put("version", 9)
         assertTrue(runCatching { DiagnosticHistoryCodec.decode(root.toString().toByteArray()) }.isFailure)
-        root.put("version", 1)
+        root.put("version", 2)
         val row = root.getJSONArray("events").getJSONObject(0)
         row.put("sequence", "1")
         assertTrue(runCatching { DiagnosticHistoryCodec.decode(root.toString().toByteArray()) }.isFailure)
@@ -55,6 +55,14 @@ class DiagnosticHistoryCodecTest {
         val valid = DiagnosticHistoryCodec.encode(emptyList())
         assertTrue(runCatching { DiagnosticHistoryCodec.decode(valid + "x".toByteArray()) }.isFailure)
         assertEquals(emptyList<StoredDiagnosticEvent>(), DiagnosticHistoryCodec.decode(valid))
+    }
+
+    @Test fun legacyVersionOneDecodesWithoutInventingMetrics() {
+        val root = JSONObject(String(DiagnosticHistoryCodec.encode(listOf(event())), Charsets.UTF_8))
+        root.put("version", 1)
+        val row = root.getJSONArray("events").getJSONObject(0)
+        listOf("network", "llmMetrics", "memorySample").forEach { row.remove(it) }
+        assertEquals(listOf(event()), DiagnosticHistoryCodec.decode(root.toString().toByteArray()))
     }
 
     @Test fun eventCountIsBoundedBeforeEncoding() {
