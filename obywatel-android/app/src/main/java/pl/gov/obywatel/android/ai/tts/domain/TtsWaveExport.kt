@@ -10,6 +10,10 @@ import java.nio.file.Files
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.withContext
+import pl.gov.obywatel.android.DiagnosticComponent
+import pl.gov.obywatel.android.DiagnosticProtocol
+import pl.gov.obywatel.android.DiagnosticStage
+import pl.gov.obywatel.android.observeCommunication
 
 /** Renders a new private preview. The caller owns the returned file and its cleanup. */
 internal suspend fun TtsEngine.renderWavePreview(
@@ -29,8 +33,12 @@ internal suspend fun TtsEngine.renderWavePreview(
                 var bytes = 0
                 var sampleRate = 0
                 var channels = 0
-                val segments = TtsTextSegmenter.segment(text)
-                require(segments.isNotEmpty()) { "Dokument nie zawiera tekstu do odczytu." }
+                val segments = observeCommunication(DiagnosticComponent.TTS, DiagnosticProtocol.LOCAL, DiagnosticStage.TTS_SEGMENT) {
+                    TtsTextSegmenter.segment(text).also {
+                        require(it.isNotEmpty()) { "Dokument nie zawiera tekstu do odczytu." }
+                    }
+                }
+                observeCommunication(DiagnosticComponent.TTS, DiagnosticProtocol.LOCAL, DiagnosticStage.TTS_SYNTHESIZE) {
                 for (segment in segments) {
                     var previous: Long? = null
                     synthesize(segment.text, options).collect { chunk ->
@@ -49,6 +57,8 @@ internal suspend fun TtsEngine.renderWavePreview(
                     }
                     require(previous != null) { "Silnik nie zwrócił próbek audio dla fragmentu dokumentu." }
                 }
+                }
+                observeCommunication(DiagnosticComponent.TTS, DiagnosticProtocol.LOCAL, DiagnosticStage.TTS_WAVE_WRITE) {
                 val frameBytes = channels * TtsPcmChunk.BYTES_PER_SAMPLE
                 val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
                     put("RIFF".toByteArray(Charsets.US_ASCII))
@@ -66,6 +76,7 @@ internal suspend fun TtsEngine.renderWavePreview(
                 }
                 out.seek(0)
                 out.write(header.array())
+                }
             }
             file
         }.also { pending = null }
