@@ -31,3 +31,29 @@ internal fun summarizeDiagnosticEvents(events: List<DiagnosticEvent>): List<Diag
             maxMillis = times.lastOrNull()
         )
     }.sortedWith(compareByDescending<DiagnosticModuleSummary> { it.errors }.thenBy { it.component.name })
+
+/** Groups in the currently retained/filtered events, not complete requests or live jobs.
+ * OK, ERROR and CANCELLED group counts may overlap; only START does not imply still running. */
+internal data class DiagnosticOperationSummary(
+    val component: DiagnosticComponent,
+    val groups: Int,
+    val groupsWithOk: Int,
+    val groupsWithError: Int,
+    val groupsWithCancellation: Int,
+    val startOnlyGroups: Int,
+    val uncorrelatedEvents: Int
+)
+
+internal fun summarizeDiagnosticOperations(events: List<DiagnosticEvent>): List<DiagnosticOperationSummary> =
+    events.groupBy { it.component }.map { (component, group) ->
+        val operations = group.filter { it.operationId != null }.groupBy { it.operationId }.values
+        DiagnosticOperationSummary(
+            component = component,
+            groups = operations.size,
+            groupsWithOk = operations.count { records -> records.any { it.outcome == DiagnosticOutcome.OK } },
+            groupsWithError = operations.count { records -> records.any { it.outcome == DiagnosticOutcome.ERROR } },
+            groupsWithCancellation = operations.count { records -> records.any { it.outcome == DiagnosticOutcome.CANCELLED } },
+            startOnlyGroups = operations.count { records -> records.all { it.outcome == DiagnosticOutcome.START } },
+            uncorrelatedEvents = group.count { it.operationId == null }
+        )
+    }.sortedWith(compareByDescending<DiagnosticOperationSummary> { it.groupsWithError }.thenBy { it.component.name })
