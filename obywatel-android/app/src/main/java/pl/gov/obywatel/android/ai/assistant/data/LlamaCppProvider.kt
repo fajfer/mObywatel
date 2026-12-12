@@ -20,6 +20,7 @@ import pl.gov.obywatel.android.CommunicationObservation
 import pl.gov.obywatel.android.DiagnosticBuffer
 import pl.gov.obywatel.android.DiagnosticComponent
 import pl.gov.obywatel.android.DiagnosticError
+import pl.gov.obywatel.android.DiagnosticLlmMetrics
 import pl.gov.obywatel.android.DiagnosticProtocol
 import pl.gov.obywatel.android.DiagnosticStage
 import pl.gov.obywatel.android.ai.assistant.domain.*
@@ -117,6 +118,9 @@ internal class LlamaCppProvider(
                     count
                 }
                 observePhase(DiagnosticStage.LLM_TOKEN_GENERATION) {
+                val generationStart = System.nanoTime()
+                fun generationElapsed() = ((System.nanoTime() - generationStart) / 1_000_000L).coerceAtLeast(0)
+                var firstTokenMillis: Long? = null
                 val text = LlamaStreamText(snapshot.stopSequences)
                 var outputTokens = 0
                 var reason = LlmFinishReason.LENGTH
@@ -130,6 +134,7 @@ internal class LlamaCppProvider(
                     // code computes the next token. Recheck before publishing it.
                     model.assertCurrent()
                     if (piece == null) { reason = LlmFinishReason.STOP; break }
+                    if (outputTokens == 0) firstTokenMillis = generationElapsed()
                     outputTokens++
                     val delta = text.append(piece)
                     if (delta.isNotEmpty()) send(LlmEvent.TextDelta(snapshot.requestId, delta))
@@ -143,9 +148,11 @@ internal class LlamaCppProvider(
                 currentCoroutineContext().ensureActive()
                 operation.checkActive()
                 model.assertCurrent()
+                val metrics = DiagnosticLlmMetrics(outputTokens, generationElapsed(), firstTokenMillis)
                 send(LlmEvent.Usage(snapshot.requestId, inputTokens, outputTokens))
                 model.assertCurrent()
                 send(LlmEvent.Completed(snapshot.requestId, reason))
+                metrics
                 }
             } catch (cancelled: CancellationException) {
                 operation.cancel()
@@ -205,7 +212,11 @@ internal class LlamaCppProvider(
     private inline fun <T> observePhase(stage: DiagnosticStage, block: () -> T): T {
         val observation = CommunicationObservation(DiagnosticComponent.AI, DiagnosticProtocol.LOCAL, stage, diagnosticLog)
         try {
-            return block().also { observation.success() }
+            return block().also { result ->
+                if (stage == DiagnosticStage.LLM_TOKEN_GENERATION && result is DiagnosticLlmMetrics)
+                    observation.successWithLlmMetrics(result)
+                else observation.success()
+            }
         } catch (failure: CancellationException) {
             observation.failed(failure)
             throw failure

@@ -29,6 +29,8 @@ internal class CommunicationObservation(
     init { log.record(DiagnosticLevel.VERBOSE, component, protocol, stage, DiagnosticOutcome.START, operationId = operation) }
     private fun elapsed() = ((System.nanoTime() - started) / 1_000_000L).coerceAtLeast(0)
     fun success() = finish(DiagnosticOutcome.OK, DiagnosticLevel.DEBUG)
+    fun successWithLlmMetrics(metrics: DiagnosticLlmMetrics) =
+        finish(DiagnosticOutcome.OK, DiagnosticLevel.DEBUG, llmMetrics = metrics)
     fun failure(error: DiagnosticError = DiagnosticError.OTHER) =
         finish(DiagnosticOutcome.ERROR, DiagnosticLevel.ERROR, error)
     fun failed(failure: Throwable) {
@@ -36,9 +38,11 @@ internal class CommunicationObservation(
             finish(DiagnosticOutcome.CANCELLED, DiagnosticLevel.DEBUG)
         else this.failure(diagnosticError(failure))
     }
-    private fun finish(outcome: DiagnosticOutcome, level: DiagnosticLevel, error: DiagnosticError? = null) {
+    private fun finish(outcome: DiagnosticOutcome, level: DiagnosticLevel, error: DiagnosticError? = null,
+        llmMetrics: DiagnosticLlmMetrics? = null) {
         if (!finished.compareAndSet(false, true)) return
-        log.record(level, component, protocol, stage, outcome, elapsedMillis = elapsed(), error = error, operationId = operation)
+        log.record(level, component, protocol, stage, outcome, elapsedMillis = elapsed(), error = error, operationId = operation,
+            llmMetrics = llmMetrics)
     }
 }
 

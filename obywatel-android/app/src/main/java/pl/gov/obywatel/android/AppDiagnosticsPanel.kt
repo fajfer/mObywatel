@@ -52,6 +52,7 @@ internal fun AppDiagnosticsPanel() {
         Text("CHATGPT: uruchomienie aplikacji, przekazanie do Androida i lokalna walidacja odpowiedzi. Wynik OK nie potwierdza sesji ani zdalnego wykonania.", style = MaterialTheme.typography.bodySmall)
         DiagnosticSystemAlertSettings(state.level)
         DiagnosticNetworkStatusPanel()
+        DiagnosticMemoryPanel()
         ServiceConnectivityDiagnosticsPanel()
         Text("HTTPS: DNS / TCP / TLS / żądanie / odpowiedź. Numer operation łączy zdarzenia jednego wywołania HTTPS lub początek i wynik obserwowanego etapu. OK transportu nie potwierdza logowania ani poprawności danych.", style = MaterialTheme.typography.bodySmall)
         Text("Filtry widoku", style = MaterialTheme.typography.titleSmall)
@@ -89,6 +90,16 @@ internal fun AppDiagnosticsPanel() {
                     style = MaterialTheme.typography.bodySmall)
             }
             if (summaries.isEmpty()) Text("Brak danych do podsumowania.", style = MaterialTheme.typography.bodySmall)
+            val operationSummaries = remember(filtered) { summarizeDiagnosticOperations(filtered) }
+            Text("Grupy operacji według modułu i identyfikatora", style = MaterialTheme.typography.titleSmall)
+            Text("Grupy mogą zawierać jednocześnie OK, ERROR i CANCELLED. Sam START nie dowodzi trwania operacji. Filtry i limit bufora mogą ukryć część etapów.",
+                style = MaterialTheme.typography.bodySmall)
+            operationSummaries.forEach { item ->
+                Text("${item.component.name}: grupy ${item.groups} · z OK ${item.groupsWithOk} · z ERROR ${item.groupsWithError} · z CANCELLED ${item.groupsWithCancellation}",
+                    style = MaterialTheme.typography.bodySmall)
+                Text("Tylko START: ${item.startOnlyGroups} · zdarzenia bez identyfikatora: ${item.uncorrelatedEvents}",
+                    style = MaterialTheme.typography.bodySmall)
+            }
         }
         OutlinedButton(modifier = Modifier.fillMaxWidth(), enabled = state.events.isNotEmpty(), onClick = {
             clipboard.setText(AnnotatedString(log.report()))
