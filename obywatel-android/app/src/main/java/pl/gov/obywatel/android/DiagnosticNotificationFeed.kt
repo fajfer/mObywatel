@@ -111,6 +111,9 @@ internal fun DiagnosticNotificationFeed(log: DiagnosticBuffer = AppDiagnostics.l
                         if (event.level != DiagnosticLevel.VERBOSE && event.sequence > state.acknowledgedNotificationSequence)
                             Text("Nowe", style = MaterialTheme.typography.labelSmall)
                         Text(diagnosticLocalDisplayLine(event), style = MaterialTheme.typography.bodySmall)
+                        if (event.outcome == DiagnosticOutcome.ERROR) {
+                            Text(diagnosticRemediationHint(event.error), style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
             }
