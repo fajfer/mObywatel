@@ -13,7 +13,7 @@ internal enum class DiagnosticModuleDestination(val label: String, val route: St
 internal fun diagnosticModuleDestination(component: DiagnosticComponent): DiagnosticModuleDestination? =
     when (component) {
         DiagnosticComponent.MAIL -> DiagnosticModuleDestination.MAIL
-        DiagnosticComponent.NEXTCLOUD, DiagnosticComponent.CARDDAV -> DiagnosticModuleDestination.NEXTCLOUD
+        DiagnosticComponent.NEXTCLOUD -> DiagnosticModuleDestination.NEXTCLOUD
         DiagnosticComponent.AI, DiagnosticComponent.CHATGPT -> DiagnosticModuleDestination.AI
         DiagnosticComponent.JSON_CATALOG -> DiagnosticModuleDestination.CATALOG
         else -> null
