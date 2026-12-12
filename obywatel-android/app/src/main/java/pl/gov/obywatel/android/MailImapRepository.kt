@@ -112,12 +112,14 @@ internal object MailImapRepository {
         checkCancelled()
         if (account.imapHost.isBlank()) return syncPop(context, account, password, previous, older, fullHistory, checkCancelled)
         return connected(account, password) { store ->
-            val discovered = store.defaultFolder.list("*").asSequence()
+            val discovered = observeMailData(account, DiagnosticStage.MAIL_FOLDER_LIST) {
+                store.defaultFolder.list("*").asSequence()
                 .filter { it.type and Folder.HOLDS_MESSAGES != 0 }
                 .map { f ->
                     val role = classifyFolder(f.fullName, (f as? IMAPFolder)?.attributes?.toList().orEmpty())
                     MailFolderEntry(f.fullName, f.fullName, role, previous.folders.firstOrNull { it.path == f.fullName }?.syncedAt ?: 0L)
                 }.distinctBy { it.path }.sortedWith(compareBy<MailFolderEntry> { roleOrder(it.role) }.thenBy { it.path }).toList()
+            }
             // Some servers omit INBOX from LIST. Open the canonical inbox explicitly.
             val folders = if (discovered.any { it.role == "inbox" }) discovered else {
                 val inbox = store.getFolder("INBOX")
@@ -138,7 +140,7 @@ internal object MailImapRepository {
                 checkCancelled()
                 val folder = store.getFolder(currentTarget) as IMAPFolder
                 try {
-                    folder.open(Folder.READ_ONLY)
+                    observeMailData(account, DiagnosticStage.MAIL_FOLDER_OPEN) { folder.open(Folder.READ_ONLY) }
                     val validity = folder.uidValidity
                     val count = folder.messageCount
                     val known = next.headers.filter { it.folder == currentTarget && it.validity == validity }
@@ -318,8 +320,9 @@ internal object MailImapRepository {
             } finally { if (folder.isOpen) folder.close(false) }
         }
 
-    private fun walkAttachments(part: Part, path: String, depth: Int, result: MutableList<Pair<String, Part>>, strict: Boolean = false) {
+    private fun walkAttachments(part: Part, path: String, depth: Int, result: MutableList<Pair<String, Part>>, strict: Boolean = false, onLimit: () -> Unit) {
         if (depth > 8 || result.size >= 40) {
+            onLimit()
             require(!strict) { "Nie można bezpiecznie sprawdzić wszystkich załączników." }
             return
         }
@@ -327,6 +330,7 @@ internal object MailImapRepository {
             result.add(path to part)
         } else if (part.isMimeType("multipart/*")) {
             if (part.size !in 0..(32 * 1024 * 1024)) {
+                onLimit()
                 require(!strict) { "Nie można ustalić bezpiecznego rozmiaru wiadomości." }
                 return
             }
@@ -335,19 +339,29 @@ internal object MailImapRepository {
                 require(!strict) { "Nieobsługiwany format MIME." }
                 return
             }
+            if (multi.count > 40) onLimit()
             require(!strict || multi.count <= 40) { "Zbyt wiele części wiadomości." }
-            for (i in 0 until minOf(multi.count, 40)) walkAttachments(multi.getBodyPart(i), "$path.$i", depth + 1, result, strict)
+            for (i in 0 until minOf(multi.count, 40)) walkAttachments(multi.getBodyPart(i), "$path.$i", depth + 1, result, strict, onLimit)
         } else if (strict && part.isMimeType("message/rfc822")) {
             result.add(path to part)
         }
     }
 
-    private fun attachmentsOf(message: Message, strict: Boolean = false): List<Pair<String, Part>> =
-        mutableListOf<Pair<String, Part>>().also { walkAttachments(message, "0", 0, it, strict) }
+    private fun attachmentsOf(account: MailAccountConfig, message: Message, strict: Boolean = false): List<Pair<String, Part>> =
+        observeMailData(account, DiagnosticStage.MAIL_ATTACHMENT_LIST) {
+            var limited = false
+            try {
+                mutableListOf<Pair<String, Part>>().also {
+                    walkAttachments(message, "0", 0, it, strict) { limited = true }
+                }
+            } finally {
+                if (limited) recordMailAttachmentLimit(account)
+            }
+        }
 
     fun listAttachments(account: MailAccountConfig, password: String, header: MailHeader): List<MailAttachmentEntry> =
         withMessage(account, password, header) { message ->
-            attachmentsOf(message).map { (id, part) ->
+            attachmentsOf(account, message).map { (id, part) ->
                 MailAttachmentEntry(id, safeMailFileName(part.fileName ?: "zalacznik"), part.size)
             }
         }
@@ -355,11 +369,14 @@ internal object MailImapRepository {
     /** Download selected original attachments for an explicit forward; fail rather than silently omit files. */
     fun forwardAttachments(account: MailAccountConfig, password: String, header: MailHeader): List<OutgoingMailAttachment> =
         withMessage(account, password, header) { message ->
-            val parts = attachmentsOf(message, strict = true)
+            val parts = attachmentsOf(account, message, strict = true)
+            if (parts.size > 5) recordMailAttachmentLimit(account)
             require(parts.size <= 5) { "Przekroczono limit pięciu załączników." }
             var remaining = MAX_ATTACHMENT_BYTES
             parts.map { (_, part) ->
-                val bytes = part.inputStream.use { readMailBytes(it, remaining) }
+                val bytes = observeMailData(account, DiagnosticStage.MAIL_ATTACHMENT_READ) {
+                    part.inputStream.use { readMailBytes(it, remaining) }
+                }
                 remaining -= bytes.size
                 OutgoingMailAttachment(safeMailFileName(part.fileName ?: "zalacznik"), bytes, safeMailMimeType(part.contentType))
             }
@@ -368,9 +385,13 @@ internal object MailImapRepository {
     fun downloadAttachment(context: Context, account: MailAccountConfig, password: String, header: MailHeader,
         id: String, destination: android.net.Uri) {
         withMessage(account, password, header) { message ->
-            val part = requireNotNull(attachmentsOf(message).firstOrNull { it.first == id }?.second)
-            val bytes = part.inputStream.use { readMailBytes(it, MAX_ATTACHMENT_BYTES) }
-            requireNotNull(context.contentResolver.openOutputStream(destination, "wt")).use { it.write(bytes) }
+            val part = requireNotNull(attachmentsOf(account, message).firstOrNull { it.first == id }?.second)
+            val bytes = observeMailData(account, DiagnosticStage.MAIL_ATTACHMENT_READ) {
+                part.inputStream.use { readMailBytes(it, MAX_ATTACHMENT_BYTES) }
+            }
+            observeMailData(account, DiagnosticStage.MAIL_ATTACHMENT_WRITE) {
+                requireNotNull(context.contentResolver.openOutputStream(destination, "wt")).use { it.write(bytes) }
+            }
         }
     }
 
