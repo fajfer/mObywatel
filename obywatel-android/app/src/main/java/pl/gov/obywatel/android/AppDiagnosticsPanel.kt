@@ -97,7 +97,7 @@ internal fun AppDiagnosticsPanel() {
             Text("Podgląd najnowszych 40 pasujących zdarzeń; kopiowanie widocznych obejmuje wszystkie wyniki filtra.",
                 style = MaterialTheme.typography.bodySmall)
             filtered.takeLast(40).asReversed().forEach { event ->
-                Text(event.reportLine(), style = MaterialTheme.typography.bodySmall,
+                Text(diagnosticLocalDisplayLine(event), style = MaterialTheme.typography.bodySmall,
                     color = if (event.level == DiagnosticLevel.ERROR) MaterialTheme.colorScheme.error
                         else MaterialTheme.colorScheme.onSurface)
             }
