@@ -109,7 +109,7 @@ internal fun DiagnosticNotificationFeed(log: DiagnosticBuffer = AppDiagnostics.l
                             else MaterialTheme.colorScheme.onSurfaceVariant)
                         if (event.level != DiagnosticLevel.VERBOSE && event.sequence > state.acknowledgedNotificationSequence)
                             Text("Nowe", style = MaterialTheme.typography.labelSmall)
-                        Text(event.reportLine(), style = MaterialTheme.typography.bodySmall)
+                        Text(diagnosticLocalDisplayLine(event), style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
