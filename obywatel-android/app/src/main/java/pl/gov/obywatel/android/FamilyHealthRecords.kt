@@ -337,10 +337,11 @@ private object FamilyHealthStore {
             recordMedicalArchiveAbsent()
             return emptyList()
         }
-        val bytes = observeMedicalStage(DiagnosticStage.MEDICAL_ARCHIVE_READ) { file.readBytes() }
+        val bytes = observeMedicalStage(DiagnosticStage.MEDICAL_ARCHIVE_READ) {
+            file.readBytes().also { require(it.size > 12) { "Uszkodzony zaszyfrowany plik danych rodzinnych." } }
+        }
         val secret = observeMedicalStage(DiagnosticStage.MEDICAL_KEY_ACCESS) { key() }
         val plain = observeMedicalStage(DiagnosticStage.MEDICAL_ARCHIVE_DECRYPT) {
-            require(bytes.size > 12) { "Uszkodzony zaszyfrowany plik danych rodzinnych." }
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, secret, GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
             cipher.doFinal(bytes.copyOfRange(12, bytes.size))
