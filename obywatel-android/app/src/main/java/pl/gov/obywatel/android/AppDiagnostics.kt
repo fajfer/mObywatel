@@ -4,6 +4,7 @@ package pl.gov.obywatel.android
 
 import java.time.Instant
 import java.util.concurrent.CancellationException
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -56,7 +57,8 @@ internal data class DiagnosticEvent(
 
 internal data class DiagnosticState(
     val level: DiagnosticLevel = DiagnosticLevel.ERROR,
-    val events: List<DiagnosticEvent> = emptyList()
+    val events: List<DiagnosticEvent> = emptyList(),
+    val evictedEvents: Long = 0
 )
 
 /** Process-local, bounded, thread-safe diagnostic buffer. Never writes to logcat or network. */
@@ -71,7 +73,7 @@ internal class DiagnosticBuffer(private val capacity: Int = 300) {
     }
 
     @Synchronized fun clear() {
-        mutable.value = mutable.value.copy(events = emptyList())
+        mutable.value = mutable.value.copy(events = emptyList(), evictedEvents = 0)
     }
 
     @Synchronized fun record(
@@ -98,10 +100,17 @@ internal class DiagnosticBuffer(private val capacity: Int = 300) {
             protocol, stage, outcome, auth, port?.takeIf { it in 1..65535 },
             elapsedMillis?.coerceAtLeast(0), error, httpStatus?.takeIf { it in 100..599 }, tls,
             mailCapabilities?.let { MailCapabilitySummary(it.capabilities.toSet(), it.mechanisms.toSet()) }, authRefusal, credentialSelection, operationId?.takeIf { it > 0 })
-        mutable.value = current.copy(events = (current.events + event).takeLast(capacity))
+        mutable.value = current.copy(events = (current.events + event).takeLast(capacity),
+            evictedEvents = current.evictedEvents + if (current.events.size >= capacity) 1L else 0L)
     }
 
     fun report(): String = state.value.events.joinToString("\n") { it.reportLine() }
+}
+
+/** One process-local sequence for all observed operations; never derived from user data. */
+internal object DiagnosticOperationIds {
+    private val sequence = AtomicLong()
+    fun next(): Long = sequence.incrementAndGet()
 }
 
 internal object AppDiagnostics {
@@ -146,22 +155,23 @@ internal fun <T> diagnoseMailStage(
     val started = System.nanoTime()
     fun elapsed() = ((System.nanoTime() - started) / 1_000_000L).coerceAtLeast(0)
     val log = AppDiagnostics.log
+    val operation = DiagnosticOperationIds.next()
     log.record(DiagnosticLevel.VERBOSE, DiagnosticComponent.MAIL, protocol, stage,
-        DiagnosticOutcome.START, auth, port)
+        DiagnosticOutcome.START, auth, port, operationId = operation)
     return try {
         val result = block()
         log.record(DiagnosticLevel.DEBUG, DiagnosticComponent.MAIL, protocol, stage,
-            DiagnosticOutcome.OK, auth, port, elapsed())
+            DiagnosticOutcome.OK, auth, port, elapsed(), operationId = operation)
         result
     } catch (cancelled: CancellationException) {
         log.record(DiagnosticLevel.DEBUG, DiagnosticComponent.MAIL, protocol, stage,
-            DiagnosticOutcome.CANCELLED, auth, port, elapsed())
+            DiagnosticOutcome.CANCELLED, auth, port, elapsed(), operationId = operation)
         throw cancelled
     } catch (failure: Exception) {
         val error = diagnosticError(failure)
         val refusal = if (stage == DiagnosticStage.CONNECT_AND_AUTH) mailAuthRefusalFromFailure(protocol, failure) else null
         log.record(DiagnosticLevel.ERROR, DiagnosticComponent.MAIL, protocol, stage,
-            DiagnosticOutcome.ERROR, auth, port, elapsed(), error, authRefusal = refusal)
+            DiagnosticOutcome.ERROR, auth, port, elapsed(), error, authRefusal = refusal, operationId = operation)
         throw failure
     }
 }

@@ -38,6 +38,20 @@ class AppDiagnosticsTest {
         assertEquals(2, log.report().lines().size)
     }
 
+    @Test fun evictionCounterCountsOnlyRecordedEventsAndResetsOnClear() {
+        val log = DiagnosticBuffer(2)
+        repeat(5) { log.emit(DiagnosticLevel.ERROR) }
+        assertEquals(3L, log.state.value.evictedEvents)
+        log.emit(DiagnosticLevel.DEBUG)
+        assertEquals(3L, log.state.value.evictedEvents)
+        log.setLevel(DiagnosticLevel.OFF)
+        log.emit(DiagnosticLevel.ERROR)
+        assertEquals(3L, log.state.value.evictedEvents)
+        log.clear()
+        assertEquals(0L, log.state.value.evictedEvents)
+        assertTrue(log.state.value.events.isEmpty())
+    }
+
     @Test fun diagnosticsNeverRenderRawServerResponse() {
         val secret = "PRIVATE-RESPONSE-test@example.org"
         val error = jakarta.mail.AuthenticationFailedException(secret)

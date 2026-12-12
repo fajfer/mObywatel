@@ -38,6 +38,23 @@ class DiagnosticNotificationFeedTest {
         assertEquals(DiagnosticComponent.entries.toSet(), events.map { it.component }.toSet())
     }
 
+    @Test fun verboseIsExplicitAndViewFiltersDoNotChangeRecording() {
+        val log = DiagnosticBuffer().apply { setLevel(DiagnosticLevel.VERBOSE) }
+        record(log, DiagnosticLevel.VERBOSE, DiagnosticComponent.MAIL)
+        record(log, DiagnosticLevel.DEBUG, DiagnosticComponent.MAIL)
+        record(log, DiagnosticLevel.ERROR, DiagnosticComponent.NEXTCLOUD)
+        val before = log.state.value
+        assertEquals(2, diagnosticNotificationEvents(before).size)
+        assertEquals(3, diagnosticNotificationEvents(before, includeVerbose = true).size)
+        assertEquals(DiagnosticLevel.VERBOSE, diagnosticNotificationEvents(before, includeVerbose = true,
+            component = DiagnosticComponent.MAIL, outcome = DiagnosticOutcome.START).single().level)
+        assertEquals(DiagnosticComponent.NEXTCLOUD, diagnosticNotificationEvents(before,
+            level = DiagnosticLevel.ERROR).single().component)
+        assertEquals(before, log.state.value)
+        log.setLevel(DiagnosticLevel.DEBUG)
+        assertEquals(2, diagnosticNotificationEvents(log.state.value, includeVerbose = true).size)
+    }
+
     @Test fun disablingAndClearingNeverProduceNotificationsOrMutateLog() {
         val log = DiagnosticBuffer(2).apply { setLevel(DiagnosticLevel.DEBUG) }
         repeat(3) { record(log, DiagnosticLevel.DEBUG, DiagnosticComponent.MAIL) }

@@ -18,21 +18,36 @@ internal fun developerDiagnosticsEnabled(level: DiagnosticLevel): Boolean =
 
 /** Live projection of the bounded, already sanitized diagnostic buffer.
  * No disk write, second producer, notification recursion or eviction of reminders. */
-internal fun diagnosticNotificationEvents(state: DiagnosticState): List<DiagnosticEvent> =
+internal fun diagnosticNotificationEvents(
+    state: DiagnosticState,
+    includeVerbose: Boolean = false,
+    component: DiagnosticComponent? = null,
+    level: DiagnosticLevel? = null,
+    outcome: DiagnosticOutcome? = null
+): List<DiagnosticEvent> =
     if (!developerDiagnosticsEnabled(state.level)) emptyList()
-    else state.events.filter { it.level == DiagnosticLevel.DEBUG || it.level == DiagnosticLevel.ERROR }
-        .asReversed()
+    else filterDiagnosticEvents(
+        state.events.filter {
+            it.level == DiagnosticLevel.DEBUG || it.level == DiagnosticLevel.ERROR ||
+                (includeVerbose && state.level == DiagnosticLevel.VERBOSE && it.level == DiagnosticLevel.VERBOSE)
+        }, component = component, level = level, outcome = outcome
+    ).asReversed()
 
 @Composable
 internal fun DiagnosticNotificationFeed(log: DiagnosticBuffer = AppDiagnostics.log) {
     val state by log.state.collectAsState()
     if (!developerDiagnosticsEnabled(state.level)) return
-    val entries = remember(state) { diagnosticNotificationEvents(state) }
     val clipboard = LocalClipboardManager.current
-    var showOnlyErrors by remember { mutableStateOf(false) }
+    var includeVerbose by remember { mutableStateOf(false) }
+    var component by remember { mutableStateOf<DiagnosticComponent?>(null) }
+    var selectedLevel by remember { mutableStateOf<DiagnosticLevel?>(null) }
+    var outcome by remember { mutableStateOf<DiagnosticOutcome?>(null) }
     var limit by remember { mutableIntStateOf(30) }
-    val visible = remember(entries, showOnlyErrors) {
-        if (showOnlyErrors) entries.filter { it.level == DiagnosticLevel.ERROR } else entries
+    val verboseVisible = includeVerbose && state.level == DiagnosticLevel.VERBOSE
+    val entries = remember(state, verboseVisible) { diagnosticNotificationEvents(state, verboseVisible) }
+    val effectiveLevel = selectedLevel.takeUnless { it == DiagnosticLevel.VERBOSE && !verboseVisible }
+    val visible = remember(state, verboseVisible, component, effectiveLevel, outcome) {
+        diagnosticNotificationEvents(state, verboseVisible, component, effectiveLevel, outcome)
     }
     Column(Modifier.fillMaxWidth().testTag("developer-notification-feed"),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -41,12 +56,28 @@ internal fun DiagnosticNotificationFeed(log: DiagnosticBuffer = AppDiagnostics.l
             style = MaterialTheme.typography.bodySmall)
         Text("DEBUG: ${entries.count { it.level == DiagnosticLevel.DEBUG }} · ERROR: ${entries.count { it.level == DiagnosticLevel.ERROR }}",
             style = MaterialTheme.typography.bodySmall)
-        Row(Modifier.fillMaxWidth()) {
-            FilterChip(selected = !showOnlyErrors, onClick = { showOnlyErrors = false; limit = 30 },
-                label = { Text("Wszystkie") })
-            Spacer(Modifier.width(8.dp))
-            FilterChip(selected = showOnlyErrors, onClick = { showOnlyErrors = true; limit = 30 },
-                label = { Text("Tylko błędy") })
+        if (state.evictedEvents > 0) Text(
+            "Limit rejestru: usunięto ${state.evictedEvents} starszych zdarzeń (wszystkie poziomy). Raport nie jest pełną historią.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        if (state.level == DiagnosticLevel.VERBOSE) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Checkbox(checked = includeVerbose, onCheckedChange = {
+                    includeVerbose = it; limit = 30
+                    if (!it && selectedLevel == DiagnosticLevel.VERBOSE) selectedLevel = null
+                }, modifier = Modifier.testTag("notification-include-verbose"))
+                Text("Pokaż również VERBOSE (${state.events.count { it.level == DiagnosticLevel.VERBOSE }})")
+            }
+        }
+        DiagnosticFilterMenu("Moduł", component, DiagnosticComponent.entries.toList(), { it.name },
+            "notification-component-filter") { component = it; limit = 30 }
+        DiagnosticFilterMenu("Poziom", effectiveLevel,
+            listOf(DiagnosticLevel.DEBUG, DiagnosticLevel.ERROR) + if (verboseVisible) listOf(DiagnosticLevel.VERBOSE) else emptyList(),
+            { it.name }, "notification-level-filter") { selectedLevel = it; limit = 30 }
+        DiagnosticFilterMenu("Wynik", outcome, DiagnosticOutcome.entries.toList(), { it.name },
+            "notification-outcome-filter") { outcome = it; limit = 30 }
+        Text("Widoczne: ${visible.size} / ${entries.size}", style = MaterialTheme.typography.bodySmall)
+        TextButton(onClick = { component = null; selectedLevel = null; outcome = null; includeVerbose = false; limit = 30 }) {
+            Text("Przywróć wszystkie DEBUG i ERROR")
         }
         OutlinedButton(enabled = visible.isNotEmpty(), modifier = Modifier.fillMaxWidth(), onClick = {
             clipboard.setText(AnnotatedString(diagnosticReport(visible.asReversed())))

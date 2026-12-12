@@ -46,7 +46,7 @@ internal fun AppDiagnosticsPanel() {
         Text("DEBUG i VERBOSE są zapamiętywane po ponownym uruchomieniu. W obu trybach powiadomienia aplikacji automatycznie pokazują komunikaty DEBUG i ERROR wszystkich modułów. OFF i ERROR nie włączają tej dodatkowej sekcji.", style = MaterialTheme.typography.bodySmall)
         Text("CHATGPT: uruchomienie aplikacji, przekazanie do Androida i lokalna walidacja odpowiedzi. Wynik OK nie potwierdza sesji ani zdalnego wykonania.", style = MaterialTheme.typography.bodySmall)
         ServiceConnectivityDiagnosticsPanel()
-        Text("HTTPS: DNS / TCP / TLS / żądanie / odpowiedź. Numer operation grupuje zdarzenia jednego wywołania. OK transportu nie potwierdza logowania ani poprawności danych.", style = MaterialTheme.typography.bodySmall)
+        Text("HTTPS: DNS / TCP / TLS / żądanie / odpowiedź. Numer operation łączy zdarzenia jednego wywołania HTTPS lub początek i wynik obserwowanego etapu. OK transportu nie potwierdza logowania ani poprawności danych.", style = MaterialTheme.typography.bodySmall)
         Text("Filtry widoku", style = MaterialTheme.typography.titleSmall)
         Text("Filtry nie zmieniają poziomu rejestrowania.", style = MaterialTheme.typography.bodySmall)
         DiagnosticFilterMenu("Moduł", component, DiagnosticComponent.entries.toList(),
@@ -64,6 +64,8 @@ internal fun AppDiagnosticsPanel() {
         DiagnosticFilterMenu("Etap operacji", stage,
             DiagnosticStage.entries.toList(), { it.name }, "diagnostics-stage-filter") { stage = it }
         Text("Zdarzenia: ${filtered.size} / ${state.events.size}")
+        if (state.evictedEvents > 0) Text("Usunięte z powodu limitu: ${state.evictedEvents}.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         OutlinedButton(onClick = { showSummary = !showSummary },
             modifier = Modifier.fillMaxWidth().testTag("diagnostics-summary-toggle")) {
             Text(if (showSummary) "Ukryj podsumowanie modułów" else "Podsumowanie modułów")
@@ -103,7 +105,7 @@ internal fun AppDiagnosticsPanel() {
 }
 
 @Composable
-private fun <T> DiagnosticFilterMenu(
+internal fun <T> DiagnosticFilterMenu(
     label: String,
     selection: T?,
     values: List<T>,
