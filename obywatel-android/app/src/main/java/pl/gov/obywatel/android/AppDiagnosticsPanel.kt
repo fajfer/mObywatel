@@ -43,6 +43,7 @@ internal fun AppDiagnosticsPanel() {
         }
         Text("CHATGPT: uruchomienie aplikacji, przekazanie do Androida i lokalna walidacja odpowiedzi. Wynik OK nie potwierdza sesji ani zdalnego wykonania.", style = MaterialTheme.typography.bodySmall)
         ServiceConnectivityDiagnosticsPanel()
+        Text("HTTPS: DNS / TCP / TLS / żądanie / odpowiedź. Numer operation grupuje zdarzenia jednego wywołania. OK transportu nie potwierdza logowania ani poprawności danych.", style = MaterialTheme.typography.bodySmall)
         Text("Filtry widoku", style = MaterialTheme.typography.titleSmall)
         Text("Filtry nie zmieniają poziomu rejestrowania.", style = MaterialTheme.typography.bodySmall)
         DiagnosticFilterMenu("Moduł", component, DiagnosticComponent.entries.toList(),

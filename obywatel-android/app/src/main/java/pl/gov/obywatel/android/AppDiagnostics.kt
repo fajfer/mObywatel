@@ -9,10 +9,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 internal enum class DiagnosticLevel { OFF, ERROR, DEBUG, VERBOSE }
-internal enum class DiagnosticComponent { MAIL, APP, NEXTCLOUD, CARDDAV, TOR, AI, MOODLE, JOOMLA, CHATGPT }
+internal enum class DiagnosticComponent { MAIL, APP, NEXTCLOUD, CARDDAV, TOR, AI, MOODLE, JOOMLA, CHATGPT, QR_TRANSFER, BACKUP }
 internal enum class DiagnosticProtocol { IMAP_TLS, IMAP_STARTTLS, POP3_TLS, SMTP_TLS, SMTP_STARTTLS, NONE, HTTPS, SOCKS_HTTPS, DIRECT_HTTPS, LOCAL }
 internal enum class DiagnosticAuth { AUTO, LOGIN, PLAIN, POP_DEFAULT, NONE }
-internal enum class DiagnosticStage { CONNECT_AND_AUTH, TCP_CONNECT, CREDENTIAL_SELECTION, OPEN_INBOX, READ_INBOX, SUBMIT, APPLICATION, HTTP_REQUEST, TLS_HANDSHAKE, CAPABILITY_DISCOVERY, TOR_START, TOR_BOOTSTRAP, TOR_READY, TOR_STOP, TOR_RUNTIME, TOR_VERIFY, AI_GENERATION, AI_MODEL_DOWNLOAD, EXTERNAL_HANDOFF, APP_LAUNCH, WEB_LINK_DISPATCH, HANDOFF_PREPARE, SHARE_CHOOSER, REPLY_VALIDATION, HANDOFF_END, SERVICE_CHECK, API_RESPONSE, FILE_LIST, CALENDAR, NOTES, TABLES, MOTION_OBSERVER_REGISTRATION }
+internal enum class DiagnosticStage { CONNECT_AND_AUTH, TCP_CONNECT, CREDENTIAL_SELECTION, OPEN_INBOX, READ_INBOX, SUBMIT, APPLICATION, HTTP_REQUEST, TLS_HANDSHAKE, CAPABILITY_DISCOVERY, TOR_START, TOR_BOOTSTRAP, TOR_READY, TOR_STOP, TOR_RUNTIME, TOR_VERIFY, AI_GENERATION, AI_MODEL_DOWNLOAD, EXTERNAL_HANDOFF, APP_LAUNCH, WEB_LINK_DISPATCH, HANDOFF_PREPARE, SHARE_CHOOSER, REPLY_VALIDATION, HANDOFF_END, SERVICE_CHECK, API_RESPONSE, FILE_LIST, CALENDAR, NOTES, TABLES, MOTION_OBSERVER_REGISTRATION, DNS_LOOKUP, HTTP_TRANSPORT, HTTP_CONNECTION_ACQUIRED, HTTP_REQUEST_HEADERS, HTTP_REQUEST_BODY, HTTP_RESPONSE_HEADERS, HTTP_RESPONSE_BODY, QR_READ_FILE, QR_ENCODE, QR_RENDER, QR_RECEIVE_VALIDATION, QR_WRITE_FILE, QR_CAMERA_PERMISSION, BACKUP_PREFLIGHT, AI_CATALOG_CHECK, AI_MODEL_VERIFY, AI_MODEL_COMPATIBILITY, AI_MODEL_COMMIT }
 internal enum class DiagnosticOutcome { START, OK, ERROR, CANCELLED }
 internal enum class DiagnosticError { AUTHENTICATION, TLS, DNS, TIMEOUT, CONNECTION, CONFIGURATION, MAIL, OTHER, HTTP_STATUS, PERMISSION, RATE_LIMIT, SERVER, SERVICE_UNAVAILABLE, PROTOCOL }
 
@@ -34,7 +34,8 @@ internal data class DiagnosticEvent(
     val tls: MailTlsSummary? = null,
     val mailCapabilities: MailCapabilitySummary? = null,
     val authRefusal: MailAuthRefusal? = null,
-    val credentialSelection: MailCredentialSelection? = null
+    val credentialSelection: MailCredentialSelection? = null,
+    val operationId: Long? = null
 ) {
     fun reportLine(): String = buildString {
         append(Instant.ofEpochMilli(timestampMillis)).append(" #").append(sequence)
@@ -49,6 +50,7 @@ internal data class DiagnosticEvent(
         mailCapabilities?.let { append(" ").append(it.reportFields()) }
         authRefusal?.let { append(" refusal=").append(it.name) }
         credentialSelection?.let { append(" ").append(it.reportFields()) }
+        operationId?.let { append(" operation=").append(it) }
     }
 }
 
@@ -86,7 +88,8 @@ internal class DiagnosticBuffer(private val capacity: Int = 300) {
         tls: MailTlsSummary? = null,
         mailCapabilities: MailCapabilitySummary? = null,
         authRefusal: MailAuthRefusal? = null,
-        credentialSelection: MailCredentialSelection? = null
+        credentialSelection: MailCredentialSelection? = null,
+        operationId: Long? = null
     ) {
         val current = mutable.value
         if (level == DiagnosticLevel.OFF || current.level == DiagnosticLevel.OFF ||
@@ -94,7 +97,7 @@ internal class DiagnosticBuffer(private val capacity: Int = 300) {
         val event = DiagnosticEvent(++sequence, System.currentTimeMillis(), level, component,
             protocol, stage, outcome, auth, port?.takeIf { it in 1..65535 },
             elapsedMillis?.coerceAtLeast(0), error, httpStatus?.takeIf { it in 100..599 }, tls,
-            mailCapabilities?.let { MailCapabilitySummary(it.capabilities.toSet(), it.mechanisms.toSet()) }, authRefusal, credentialSelection)
+            mailCapabilities?.let { MailCapabilitySummary(it.capabilities.toSet(), it.mechanisms.toSet()) }, authRefusal, credentialSelection, operationId?.takeIf { it > 0 })
         mutable.value = current.copy(events = (current.events + event).takeLast(capacity))
     }
 
@@ -113,6 +116,7 @@ internal fun diagnosticError(failure: Throwable): DiagnosticError {
         causes.any { it is java.net.SocketTimeoutException } -> DiagnosticError.TIMEOUT
         causes.any { it is java.net.SocketException } -> DiagnosticError.CONNECTION
         causes.any { it is jakarta.mail.AuthenticationFailedException } -> DiagnosticError.AUTHENTICATION
+        causes.any { it is SecurityException } -> DiagnosticError.PERMISSION
         causes.any { it is IllegalArgumentException } -> DiagnosticError.CONFIGURATION
         causes.any { it is jakarta.mail.MessagingException } -> DiagnosticError.MAIL
         else -> DiagnosticError.OTHER

@@ -43,13 +43,14 @@ internal fun serviceCheckMessage(code: Int): String = when (code) {
 }
 
 internal fun testServiceConnectivity(component: DiagnosticComponent, input: String): Int {
-    require(component == DiagnosticComponent.MOODLE || component == DiagnosticComponent.JOOMLA)
+    require(component in setOf(DiagnosticComponent.MOODLE, DiagnosticComponent.JOOMLA, DiagnosticComponent.NEXTCLOUD, DiagnosticComponent.CARDDAV))
     return observeCommunication(component, DiagnosticProtocol.HTTPS, DiagnosticStage.SERVICE_CHECK) {
         val url = serviceCheckUrl(input)
         val client = OkHttpClient.Builder()
             .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
             .connectTimeout(8, TimeUnit.SECONDS).readTimeout(8, TimeUnit.SECONDS)
             .callTimeout(12, TimeUnit.SECONDS)
+            .eventListenerFactory(IntegrationNetworkEvents.factory(component))
             .addInterceptor(IntegrationDiagnosticInterceptor(component))
             .build()
         client.newCall(Request.Builder().url(url).head().build()).execute().use { it.code }
@@ -60,6 +61,8 @@ internal fun testServiceConnectivity(component: DiagnosticComponent, input: Stri
 internal fun ServiceConnectivityDiagnosticsPanel() {
     var moodle by remember { mutableStateOf("") }
     var joomla by remember { mutableStateOf("") }
+    var nextcloud by remember { mutableStateOf("") }
+    var carddav by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
@@ -77,7 +80,7 @@ internal fun ServiceConnectivityDiagnosticsPanel() {
             } finally { busy = false }
         }
     }
-    CollapsibleGraphicSettingsSection("Moodle i Joomla — test HTTPS") {
+    CollapsibleGraphicSettingsSection("Usługi — niezależny test HTTPS") {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Podaj adres własnej lub uprawnionej do testowania usługi HTTPS. Test HEAD nie loguje się, nie pobiera treści i nie podąża za przekierowaniami. Adres nie jest zapisywany w rejestrze.")
             OutlinedTextField(moodle, { moodle = it.take(2048) }, label = { Text("Adres Moodle HTTPS") },
@@ -88,6 +91,15 @@ internal fun ServiceConnectivityDiagnosticsPanel() {
                 enabled = !busy, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("diagnostics-joomla-url"))
             OutlinedButton(onClick = { check(DiagnosticComponent.JOOMLA, joomla) },
                 enabled = !busy && joomla.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Sprawdź Joomla") }
+            OutlinedTextField(nextcloud, { nextcloud = it.take(2048) }, label = { Text("Adres Nextcloud HTTPS") },
+                enabled = !busy, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("diagnostics-nextcloud-url"))
+            OutlinedButton(onClick = { check(DiagnosticComponent.NEXTCLOUD, nextcloud) },
+                enabled = !busy && nextcloud.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Sprawdź Nextcloud bez logowania") }
+            OutlinedTextField(carddav, { carddav = it.take(2048) }, label = { Text("Adres CardDAV HTTPS") },
+                enabled = !busy, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("diagnostics-carddav-url"))
+            OutlinedButton(onClick = { check(DiagnosticComponent.CARDDAV, carddav) },
+                enabled = !busy && carddav.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Sprawdź CardDAV bez logowania") }
+            Text("DEBUG: osobno DNS, połączenie, TLS, nagłówki i odbiór odpowiedzi. Przy ponownym użyciu połączenia niektóre etapy nie wystąpią. HTTP 401/403 nie oznacza awarii sieci.")
             if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall)
         }
     }
