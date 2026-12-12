@@ -14,14 +14,19 @@ internal data class DiagnosticRepeatedErrorGroup(val events: List<DiagnosticEven
  * even if the device wall clock changes. Raw events remain available for export.
  */
 internal fun groupRepeatedDiagnosticErrors(events: List<DiagnosticEvent>): List<DiagnosticRepeatedErrorGroup> {
-    val groups = linkedMapOf<Pair<Boolean, DiagnosticEvent>, MutableList<DiagnosticEvent>>()
+    val groups = mutableListOf<MutableList<DiagnosticEvent>>()
+    val errors = mutableMapOf<DiagnosticEvent, MutableList<DiagnosticEvent>>()
     for (event in events) {
-        val isError = event.outcome == DiagnosticOutcome.ERROR
-        val signature = if (isError) event.copy(
+        if (event.outcome != DiagnosticOutcome.ERROR) {
+            groups.add(mutableListOf(event))
+            continue
+        }
+        val signature = event.copy(
             sequence = 0, timestampMillis = 0, elapsedMillis = null, operationId = null
-        ) else event
-        val key = isError to signature
-        groups.getOrPut(key) { mutableListOf() }.add(event)
+        )
+        errors.getOrPut(signature) {
+            mutableListOf<DiagnosticEvent>().also { groups.add(it) }
+        }.add(event)
     }
-    return groups.values.map { DiagnosticRepeatedErrorGroup(it.toList()) }
+    return groups.map { DiagnosticRepeatedErrorGroup(it.toList()) }
 }
