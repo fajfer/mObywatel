@@ -89,7 +89,8 @@ internal fun AppDiagnosticsPanel() {
         OutlinedButton(modifier = Modifier.fillMaxWidth(), enabled = filtered.isNotEmpty(), onClick = {
             clipboard.setText(AnnotatedString(diagnosticReport(filtered)))
         }) { Text("Kopiuj widoczne zdarzenia (${filtered.size})") }
-        TextButton(enabled = state.events.isNotEmpty(), onClick = { log.clear() }) { Text("Wyczyść cały rejestr") }
+        TextButton(enabled = state.events.isNotEmpty() || state.notificationEvents.isNotEmpty(), onClick = { log.clear() }) { Text("Wyczyść cały rejestr") }
+        Text("Czyszczenie usuwa również historię powiadomień diagnostycznych.", style = MaterialTheme.typography.bodySmall)
         if (state.events.isEmpty()) Text("Brak zdarzeń. Wykonaj operację lub test w wybranym module.")
         else if (filtered.isEmpty()) Text("Brak zdarzeń spełniających filtry.")
         else {
