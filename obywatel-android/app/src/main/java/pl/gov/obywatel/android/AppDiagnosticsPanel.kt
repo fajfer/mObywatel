@@ -29,7 +29,7 @@ internal fun AppDiagnosticsPanel() {
     Column(Modifier.fillMaxWidth().padding(16.dp).testTag("app-diagnostics-panel"),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Rejestr diagnostyczny", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text("Rejestr lokalny bieżącej sesji. Maksymalnie 300 zdarzeń; restart procesu usuwa historię. Bez haseł, tokenów, adresów, nazw serwerów, treści wiadomości i rozmów AI. Wybierz poziom i wykonaj operację w wybranym module.",
+        Text("Rejestr lokalny bieżącej sesji. Maksymalnie 300 zdarzeń w rejestrze i osobno do 1000 DEBUG/ERROR w powiadomieniach; restart procesu usuwa historię. Bez haseł, tokenów, adresów, nazw serwerów, treści wiadomości i rozmów AI. Wybierz poziom i wykonaj operację w wybranym module.",
             style = MaterialTheme.typography.bodySmall)
         DiagnosticLevel.entries.forEach { level ->
             Row(verticalAlignment = Alignment.CenterVertically) {
