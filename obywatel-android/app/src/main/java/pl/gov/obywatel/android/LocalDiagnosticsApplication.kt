@@ -61,6 +61,7 @@ class LocalDiagnosticsApplication : Application() {
         val restoredCapacity = DiagnosticLevelPreferences.readCapacity(prefs)
         AppDiagnostics.log.setNotificationCapacity(restoredCapacity)
         AppDiagnostics.log.setLevel(restored)
+        DiagnosticSystemAlerts.start(this, diagnosticScope, AppDiagnostics.log)
         diagnosticScope.launch {
             var persisted = restoredCapacity
             AppDiagnostics.log.state.map { it.notificationCapacity }.distinctUntilChanged().collect { value ->
