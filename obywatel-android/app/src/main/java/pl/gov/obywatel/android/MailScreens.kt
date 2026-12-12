@@ -116,16 +116,17 @@ internal fun MailSettingsScreen(onBack: () -> Unit) {
         val snapshot = config
         busy = true
         val name = if (outgoing) "SMTP" else "IMAP"
-        status = "Sprawdzanie TLS i możliwości " + name + " bez logowania…"
+        status = "Sprawdzanie TCP, TLS i możliwości " + name + " bez logowania…"
         scope.launch {
             try {
                 val result = withContext(Dispatchers.IO) { probeMailNegotiation(snapshot, outgoing) }
                 val report = name + ": " + result.reportFields()
                 if (outgoing) smtpNegotiation = report else imapNegotiation = report
-                status = name + ": TLS i odczyt możliwości zakończone. Nie przesłano loginu ani hasła."
+                status = name + ": TCP, TLS i odczyt możliwości zakończone. Nie przesłano loginu ani hasła."
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (failure: Exception) {
-                val report = name + ": " + incomingMailFailureMessage(failure)
+                val stage = (failure as? MailProbeFailure)?.failedStage
+                val report = name + ": " + (stage?.let { "Etap " + mailProbeFailureStageLabel(it) + ": " } ?: "") + incomingMailFailureMessage(failure)
                 if (outgoing) smtpNegotiation = report else imapNegotiation = report
                 status = report + " Szczegóły etapu w rejestrze diagnostycznym."
             } finally { busy = false }
@@ -150,18 +151,18 @@ internal fun MailSettingsScreen(onBack: () -> Unit) {
         Text("IMAP umożliwia odbiór wiadomości i synchronizację folderów. Dla kont z uwierzytelnianiem wieloskładnikowym może być wymagane hasło aplikacji.", style = MaterialTheme.typography.bodySmall)
         CollapsibleGraphicSettingsSection("Kreator konfiguracji i diagnostyki") {
             Text("1. Uzupełnij adres, login i serwery. W przypadku o2 możesz użyć gotowego profilu poniżej.")
-            Text("2. Sprawdź TLS oraz oferowane możliwości i mechanizmy logowania — bez wysyłania loginu ani hasła.")
+            Text("2. Sprawdź TCP, TLS oraz oferowane możliwości i mechanizmy logowania — bez wysyłania loginu ani hasła. Wynik zawiera osobny czas każdego etapu i listę rozpoznanych metod AUTH.")
             OutlinedButton(onClick = { runNegotiation(false) },
                 enabled = ready && !busy && supportsMailNegotiationProbe(config, false),
-                modifier = Modifier.fillMaxWidth()) { Text("IMAP: TLS i możliwości (bez logowania)") }
+                modifier = Modifier.fillMaxWidth()) { Text("IMAP: TCP, TLS i możliwości (bez logowania)") }
             imapNegotiation?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             OutlinedButton(onClick = { runNegotiation(true) },
                 enabled = ready && !busy && supportsMailNegotiationProbe(config, true),
-                modifier = Modifier.fillMaxWidth()) { Text("SMTP: TLS i mechanizmy AUTH (bez logowania)") }
+                modifier = Modifier.fillMaxWidth()) { Text("SMTP: TCP, TLS i mechanizmy AUTH (bez logowania)") }
             smtpNegotiation?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             Text("Ten test dotyczy bezpośredniego TLS na portach IMAP 993 i SMTP 465. STARTTLS oraz POP3 używają na razie dotychczasowych testów. Wynik dotyczy osobnego połączenia, nie potwierdza logowania.")
             Text("3. Porównaj oferowane mechanizmy z metodą w działającym kliencie poczty. LOGINDISABLED dotyczy komendy IMAP LOGIN, nie oznacza automatycznie braku SASL AUTH=LOGIN.")
-            Text("4. Wpisz hasło i użyj przycisków sprawdzania logowania niżej. Nie powtarzaj wielokrotnie odrzuconych prób. Nie wyłączaj TLS.")
+            Text("4. Wpisz hasło i użyj przycisków sprawdzania logowania niżej. DEBUG pokazuje źródło loginu i hasła (wpisane, zapisane lub niedostępne), nigdy ich wartości. Odmowa nie dowodzi błędnego hasła. Nie powtarzaj wielokrotnie odrzuconych prób. Nie wyłączaj TLS.")
             Text("5. Dopiero po udanych testach zapisz ustawienia. W razie błędu włącz DEBUG lub VERBOSE w rejestrze diagnostycznym i skopiuj raport. Raport nie zawiera odpowiedzi tekstowych serwera ani danych konta.")
         }
         CollapsibleGraphicSettingsSection("Konto pocztowe") {
@@ -249,7 +250,7 @@ internal fun MailSettingsScreen(onBack: () -> Unit) {
                     val count = withContext(Dispatchers.IO) {
                         val prepared = diagnoseMailSettingsPreflight(snapshot, outgoing = false) {
                             val validated = snapshot.validated()
-                            val password = selectedMailPassword(enteredSecret) { MailAccountStore.password(context, validated) }
+                            val password = selectMailPasswordWithDiagnostics(snapshot, outgoing = false, entered = enteredSecret) { MailAccountStore.password(context, validated) }
                             password.takeIf { it.isNotEmpty() }?.let { validated to it }
                         } ?: return@withContext null
                         MailImapRepository.testIncomingConnection(prepared.first, prepared.second)
@@ -278,7 +279,7 @@ internal fun MailSettingsScreen(onBack: () -> Unit) {
                     val tested = withContext(Dispatchers.IO) {
                         val prepared = diagnoseMailSettingsPreflight(snapshot, outgoing = true) {
                             val validated = snapshot.validated()
-                            val password = selectedMailPassword(enteredSecret) {
+                            val password = selectMailPasswordWithDiagnostics(snapshot, outgoing = true, entered = enteredSecret) {
                                 val saved = MailAccountStore.load(context)
                                 if (saved != null && sameSmtpEndpoint(saved, validated))
                                     MailAccountStore.password(context, validated).orEmpty() else ""

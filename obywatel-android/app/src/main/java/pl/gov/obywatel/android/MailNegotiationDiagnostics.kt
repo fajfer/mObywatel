@@ -116,7 +116,7 @@ internal fun classifyMailAuthRefusal(protocol: DiagnosticProtocol, message: Stri
     val value = message.orEmpty().take(512).trimStart()
     return when (protocol) {
         DiagnosticProtocol.IMAP_TLS, DiagnosticProtocol.IMAP_STARTTLS -> {
-            val code = Regex("^(?:NO[ \t]+)?\\[([A-Z]+)\\]", RegexOption.IGNORE_CASE)
+            val code = Regex("^(?:(?:[A-Z0-9][A-Z0-9._-]{0,31}[ \t]+)?(?:NO|BAD|BYE)[ \t]+)?\\[([A-Z]+)\\]", RegexOption.IGNORE_CASE)
                 .find(value)?.groupValues?.get(1)?.uppercase(Locale.ROOT)
             when (code) {
                 "AUTHENTICATIONFAILED" -> MailAuthRefusal.CREDENTIALS_REJECTED
@@ -162,6 +162,6 @@ internal fun mailAuthenticationFailureMessage(protocol: DiagnosticProtocol, fail
         MailAuthRefusal.MECHANISM_REJECTED -> "Serwer odrzucił mechanizm uwierzytelniania ze względu na wymagania bezpieczeństwa."
         MailAuthRefusal.ENCRYPTION_REQUIRED -> "Serwer wymaga szyfrowania dla wybranej metody logowania. Nie wyłączaj TLS."
         MailAuthRefusal.EXPIRED -> "Serwer zgłosił wygaśnięcie danych uwierzytelniających."
-        MailAuthRefusal.UNSPECIFIED -> "Logowanie odrzucone bez rozpoznanego szczegółowego kodu. Porównaj metodę logowania, TLS i serwery z działającym klientem."
+        MailAuthRefusal.UNSPECIFIED -> "Logowanie odrzucone bez rozpoznanego szczegółowego kodu. Nie oznacza to automatycznie błędnego hasła. Sprawdź test TCP/TLS/CAPABILITY oraz źródło danych logowania; porównaj ustawienia z działającym klientem."
         null -> incomingMailFailureMessage(failure)
     }

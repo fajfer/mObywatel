@@ -12,7 +12,7 @@ internal enum class DiagnosticLevel { OFF, ERROR, DEBUG, VERBOSE }
 internal enum class DiagnosticComponent { MAIL, APP, NEXTCLOUD, CARDDAV, TOR, AI, MOODLE, JOOMLA, CHATGPT }
 internal enum class DiagnosticProtocol { IMAP_TLS, IMAP_STARTTLS, POP3_TLS, SMTP_TLS, SMTP_STARTTLS, NONE, HTTPS, SOCKS_HTTPS, DIRECT_HTTPS, LOCAL }
 internal enum class DiagnosticAuth { AUTO, LOGIN, PLAIN, POP_DEFAULT, NONE }
-internal enum class DiagnosticStage { CONNECT_AND_AUTH, OPEN_INBOX, READ_INBOX, SUBMIT, APPLICATION, HTTP_REQUEST, TLS_HANDSHAKE, CAPABILITY_DISCOVERY, TOR_START, TOR_BOOTSTRAP, TOR_READY, TOR_STOP, TOR_RUNTIME, TOR_VERIFY, AI_GENERATION, AI_MODEL_DOWNLOAD, EXTERNAL_HANDOFF, APP_LAUNCH, WEB_LINK_DISPATCH, HANDOFF_PREPARE, SHARE_CHOOSER, REPLY_VALIDATION, HANDOFF_END, SERVICE_CHECK, API_RESPONSE, FILE_LIST, CALENDAR, NOTES, TABLES, MOTION_OBSERVER_REGISTRATION }
+internal enum class DiagnosticStage { CONNECT_AND_AUTH, TCP_CONNECT, CREDENTIAL_SELECTION, OPEN_INBOX, READ_INBOX, SUBMIT, APPLICATION, HTTP_REQUEST, TLS_HANDSHAKE, CAPABILITY_DISCOVERY, TOR_START, TOR_BOOTSTRAP, TOR_READY, TOR_STOP, TOR_RUNTIME, TOR_VERIFY, AI_GENERATION, AI_MODEL_DOWNLOAD, EXTERNAL_HANDOFF, APP_LAUNCH, WEB_LINK_DISPATCH, HANDOFF_PREPARE, SHARE_CHOOSER, REPLY_VALIDATION, HANDOFF_END, SERVICE_CHECK, API_RESPONSE, FILE_LIST, CALENDAR, NOTES, TABLES, MOTION_OBSERVER_REGISTRATION }
 internal enum class DiagnosticOutcome { START, OK, ERROR, CANCELLED }
 internal enum class DiagnosticError { AUTHENTICATION, TLS, DNS, TIMEOUT, CONNECTION, CONFIGURATION, MAIL, OTHER, HTTP_STATUS, PERMISSION, RATE_LIMIT, SERVER, SERVICE_UNAVAILABLE, PROTOCOL }
 
@@ -33,7 +33,8 @@ internal data class DiagnosticEvent(
     val httpStatus: Int? = null,
     val tls: MailTlsSummary? = null,
     val mailCapabilities: MailCapabilitySummary? = null,
-    val authRefusal: MailAuthRefusal? = null
+    val authRefusal: MailAuthRefusal? = null,
+    val credentialSelection: MailCredentialSelection? = null
 ) {
     fun reportLine(): String = buildString {
         append(Instant.ofEpochMilli(timestampMillis)).append(" #").append(sequence)
@@ -47,6 +48,7 @@ internal data class DiagnosticEvent(
         tls?.let { append(" ").append(it.reportFields()) }
         mailCapabilities?.let { append(" ").append(it.reportFields()) }
         authRefusal?.let { append(" refusal=").append(it.name) }
+        credentialSelection?.let { append(" ").append(it.reportFields()) }
     }
 }
 
@@ -83,7 +85,8 @@ internal class DiagnosticBuffer(private val capacity: Int = 300) {
         httpStatus: Int? = null,
         tls: MailTlsSummary? = null,
         mailCapabilities: MailCapabilitySummary? = null,
-        authRefusal: MailAuthRefusal? = null
+        authRefusal: MailAuthRefusal? = null,
+        credentialSelection: MailCredentialSelection? = null
     ) {
         val current = mutable.value
         if (level == DiagnosticLevel.OFF || current.level == DiagnosticLevel.OFF ||
@@ -91,7 +94,7 @@ internal class DiagnosticBuffer(private val capacity: Int = 300) {
         val event = DiagnosticEvent(++sequence, System.currentTimeMillis(), level, component,
             protocol, stage, outcome, auth, port?.takeIf { it in 1..65535 },
             elapsedMillis?.coerceAtLeast(0), error, httpStatus?.takeIf { it in 100..599 }, tls,
-            mailCapabilities?.let { MailCapabilitySummary(it.capabilities.toSet(), it.mechanisms.toSet()) }, authRefusal)
+            mailCapabilities?.let { MailCapabilitySummary(it.capabilities.toSet(), it.mechanisms.toSet()) }, authRefusal, credentialSelection)
         mutable.value = current.copy(events = (current.events + event).takeLast(capacity))
     }
 
