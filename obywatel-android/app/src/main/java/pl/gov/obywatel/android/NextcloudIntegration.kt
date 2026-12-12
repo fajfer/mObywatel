@@ -303,16 +303,19 @@ internal class NextcloudClient(private val account: NextcloudAccount) : Nextclou
     }
 
     override fun test(): NextcloudUser =
-        observeCommunication(DiagnosticComponent.NEXTCLOUD, DiagnosticProtocol.HTTPS, DiagnosticStage.API_RESPONSE) { testAccount() }
+        observeCommunication(DiagnosticComponent.NEXTCLOUD, DiagnosticProtocol.HTTPS, DiagnosticStage.NEXTCLOUD_ACCOUNT_CHECK) { testAccount() }
 
     private fun testAccount(): NextcloudUser {
         val url = NextcloudUrls.endpoint(base, "ocs", "v2.php", "cloud", "user").newBuilder()
             .addQueryParameter("format", "json").build()
-        val ocs = JSONObject(get(url, ocs = true)).getJSONObject("ocs")
-        check(ocs.getJSONObject("meta").getString("status") == "ok") { "Nie potwierdzono sesji Nextcloud." }
-        val uid = ocs.getJSONObject("data").getString("id")
-        require(uid.isNotBlank() && uid.length <= 256)
-        return NextcloudUser(uid)
+        val payload = get(url, ocs = true)
+        return observeServicePayload(DiagnosticComponent.NEXTCLOUD) {
+            val ocs = JSONObject(payload).getJSONObject("ocs")
+            check(ocs.getJSONObject("meta").getString("status") == "ok") { "Nie potwierdzono sesji Nextcloud." }
+            val uid = ocs.getJSONObject("data").getString("id")
+            require(uid.isNotBlank() && uid.length <= 256)
+            NextcloudUser(uid)
+        }
     }
 
     override fun files(): List<NextcloudItem> =
@@ -322,7 +325,8 @@ internal class NextcloudClient(private val account: NextcloudAccount) : Nextclou
     private fun dav(kind: String, uid: String): List<NextcloudItem> {
         val url = NextcloudUrls.endpoint(base, "remote.php", "dav", kind, uid).newBuilder().addPathSegment("").build()
         val xml = """<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:displayname/><d:resourcetype/></d:prop></d:propfind>"""
-        return parseDavNames(get(url, "PROPFIND", xml), url.encodedPath)
+        val payload = get(url, "PROPFIND", xml)
+        return observeServicePayload(DiagnosticComponent.NEXTCLOUD) { parseDavNames(payload, url.encodedPath) }
     }
 
     override fun notes(): List<NextcloudItem> =
@@ -331,45 +335,51 @@ internal class NextcloudClient(private val account: NextcloudAccount) : Nextclou
     private fun readNotes(): List<NextcloudItem> {
         val url = NextcloudUrls.endpoint(base, "index.php", "apps", "notes", "api", "v1", "notes")
             .newBuilder().addQueryParameter("exclude", "content").build()
-        val array = JSONArray(get(url))
-        return (0 until minOf(array.length(), 200)).map { i ->
-            val item = array.getJSONObject(i)
-            NextcloudItem(item.optString("title", "Notatka").take(200), item.optString("category").take(200))
+        val payload = get(url)
+        return observeServicePayload(DiagnosticComponent.NEXTCLOUD) {
+            val array = JSONArray(payload)
+            (0 until minOf(array.length(), 200)).map { i ->
+                val item = array.getJSONObject(i)
+                NextcloudItem(item.optString("title", "Notatka").take(200), item.optString("category").take(200))
+            }
         }
     }
 
     fun tables(): List<NextcloudTable> =
-        observeCommunication(DiagnosticComponent.NEXTCLOUD, DiagnosticProtocol.HTTPS, DiagnosticStage.TABLES) { readTables() }
+        observeCommunication(DiagnosticComponent.NEXTCLOUD, DiagnosticProtocol.HTTPS, DiagnosticStage.TABLE_LIST) { readTables() }
 
     private fun readTables(): List<NextcloudTable> {
         val url = NextcloudUrls.endpoint(base, "ocs", "v2.php", "apps", "tables", "api", "2", "tables")
             .newBuilder().addQueryParameter("format", "json").build()
-        return NextcloudTablesCodec.tables(get(url, ocs = true))
+        val payload = get(url, ocs = true)
+        return observeServicePayload(DiagnosticComponent.NEXTCLOUD) { NextcloudTablesCodec.tables(payload) }
     }
 
     fun tableColumns(id: Long): List<NextcloudTableColumn> =
-        observeCommunication(DiagnosticComponent.NEXTCLOUD, DiagnosticProtocol.HTTPS, DiagnosticStage.TABLES) { readTableColumns(id) }
+        observeCommunication(DiagnosticComponent.NEXTCLOUD, DiagnosticProtocol.HTTPS, DiagnosticStage.TABLE_COLUMNS) { readTableColumns(id) }
 
     private fun readTableColumns(id: Long): List<NextcloudTableColumn> {
         require(id > 0)
         val url = NextcloudUrls.endpoint(base, "ocs", "v2.php", "apps", "tables", "api", "2", "columns", "table", id.toString())
             .newBuilder().addQueryParameter("format", "json").build()
-        return NextcloudTablesCodec.columns(get(url, ocs = true))
+        val payload = get(url, ocs = true)
+        return observeServicePayload(DiagnosticComponent.NEXTCLOUD) { NextcloudTablesCodec.columns(payload) }
     }
 
     fun tableRows(id: Long, offset: Int): List<NextcloudTableRow> =
-        observeCommunication(DiagnosticComponent.NEXTCLOUD, DiagnosticProtocol.HTTPS, DiagnosticStage.TABLES) { readTableRows(id, offset) }
+        observeCommunication(DiagnosticComponent.NEXTCLOUD, DiagnosticProtocol.HTTPS, DiagnosticStage.TABLE_ROWS) { readTableRows(id, offset) }
 
     private fun readTableRows(id: Long, offset: Int): List<NextcloudTableRow> {
         require(id > 0 && offset >= 0)
         val url = NextcloudUrls.endpoint(base, "index.php", "apps", "tables", "api", "1", "tables", id.toString(), "rows")
             .newBuilder().addQueryParameter("limit", NEXTCLOUD_TABLE_PAGE_SIZE.toString())
             .addQueryParameter("offset", offset.toString()).build()
-        return NextcloudTablesCodec.rows(get(url))
+        val payload = get(url)
+        return observeServicePayload(DiagnosticComponent.NEXTCLOUD) { NextcloudTablesCodec.rows(payload) }
     }
 
     fun createTableRow(tableId: Long, columns: List<NextcloudTableColumn>, changes: Map<Long, String>) =
-        observeCommunication(DiagnosticComponent.NEXTCLOUD, DiagnosticProtocol.HTTPS, DiagnosticStage.TABLES) { performCreateTableRow(tableId, columns, changes) }
+        observeCommunication(DiagnosticComponent.NEXTCLOUD, DiagnosticProtocol.HTTPS, DiagnosticStage.TABLE_CREATE) { performCreateTableRow(tableId, columns, changes) }
 
     private fun performCreateTableRow(tableId: Long, columns: List<NextcloudTableColumn>, changes: Map<Long, String>) {
         require(tableId > 0)
@@ -379,7 +389,7 @@ internal class NextcloudClient(private val account: NextcloudAccount) : Nextclou
     }
 
     fun updateTableRow(tableId: Long, rowId: Long, columns: List<NextcloudTableColumn>, changes: Map<Long, String>) =
-        observeCommunication(DiagnosticComponent.NEXTCLOUD, DiagnosticProtocol.HTTPS, DiagnosticStage.TABLES) { performUpdateTableRow(tableId, rowId, columns, changes) }
+        observeCommunication(DiagnosticComponent.NEXTCLOUD, DiagnosticProtocol.HTTPS, DiagnosticStage.TABLE_UPDATE) { performUpdateTableRow(tableId, rowId, columns, changes) }
 
     private fun performUpdateTableRow(tableId: Long, rowId: Long, columns: List<NextcloudTableColumn>, changes: Map<Long, String>) {
         require(tableId > 0 && rowId > 0)
@@ -391,7 +401,7 @@ internal class NextcloudClient(private val account: NextcloudAccount) : Nextclou
     }
 
     fun deleteTableRow(tableId: Long, rowId: Long) =
-        observeCommunication(DiagnosticComponent.NEXTCLOUD, DiagnosticProtocol.HTTPS, DiagnosticStage.TABLES) { performDeleteTableRow(tableId, rowId) }
+        observeCommunication(DiagnosticComponent.NEXTCLOUD, DiagnosticProtocol.HTTPS, DiagnosticStage.TABLE_DELETE) { performDeleteTableRow(tableId, rowId) }
 
     private fun performDeleteTableRow(tableId: Long, rowId: Long) {
         require(tableId > 0 && rowId > 0)

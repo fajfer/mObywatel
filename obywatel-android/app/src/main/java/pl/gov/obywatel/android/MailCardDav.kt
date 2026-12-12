@@ -44,12 +44,17 @@ internal class MailCardDavClient(endpoint: String, private val login: String, pr
             require(response.code == 207) { "CardDAV: HTTP ${response.code}" }
             val body = requireNotNull(response.body)
             val bytes = body.byteStream().use { readMailBytes(it, MailContactCodec.MAX_IMPORT_BYTES) }
-            parseCardDavResponses(String(bytes, Charsets.UTF_8))
+            observeServicePayload(DiagnosticComponent.CARDDAV) { parseCardDavResponses(String(bytes, Charsets.UTF_8)) }
         }
     }
 
     /** RFC 6578 sync-collection: a token is committed only after every changed card was read. */
-    fun readIncremental(previous: List<MailContact>, token: String?): MailCardDavSnapshot {
+    fun readIncremental(previous: List<MailContact>, token: String?): MailCardDavSnapshot =
+        observeCommunication(DiagnosticComponent.CARDDAV, DiagnosticProtocol.HTTPS, DiagnosticStage.CARDDAV_INCREMENTAL) {
+            readIncrementalInternal(previous, token)
+        }
+
+    private fun readIncrementalInternal(previous: List<MailContact>, token: String?): MailCardDavSnapshot {
         require(token == null || token.length <= 8192)
         val escaped = token.orEmpty().replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         val xml = """<?xml version="1.0"?><d:sync-collection xmlns:d="DAV:"><d:sync-token>$escaped</d:sync-token><d:sync-level>1</d:sync-level><d:prop><d:getetag/></d:prop></d:sync-collection>"""
@@ -59,12 +64,17 @@ internal class MailCardDavClient(endpoint: String, private val login: String, pr
             .method("REPORT", xml.toRequestBody("application/xml; charset=utf-8".toMediaType())).build()
         val report = http.newCall(req).execute().use { response ->
             // Unsupported REPORT or expired sync token: obtain a complete ETag snapshot instead.
-            if (response.code in setOf(400, 403, 405, 409, 501)) null else {
+            if (response.code in setOf(400, 403, 405, 409, 501)) {
+                // This records a strategy change, not a successful synchronization.
+                AppDiagnostics.log.record(DiagnosticLevel.DEBUG, DiagnosticComponent.CARDDAV, DiagnosticProtocol.HTTPS,
+                    DiagnosticStage.CARDDAV_FALLBACK, DiagnosticOutcome.START, httpStatus = response.code)
+                null
+            } else {
                 require(response.code == 207) { "CardDAV: HTTP ${response.code}" }
                 val bytes = requireNotNull(response.body).byteStream().use { readMailBytes(it, MailContactCodec.MAX_IMPORT_BYTES) }
-                parseCardDavSyncReport(String(bytes, Charsets.UTF_8))
+                observeServicePayload(DiagnosticComponent.CARDDAV) { parseCardDavSyncReport(String(bytes, Charsets.UTF_8)) }
             }
-        } ?: return if (token != null) readIncremental(previous, null) else MailCardDavSnapshot(readBook(previous), null)
+        } ?: return if (token != null) readIncrementalInternal(previous, null) else MailCardDavSnapshot(readBook(previous), null)
         val cached = previous.filter { it.source == source }.associateBy { it.href }
         val result = if (token == null) linkedMapOf<String, MailContact>() else cached.toMutableMap()
         val seen = mutableSetOf<String>()
@@ -85,7 +95,12 @@ internal class MailCardDavClient(endpoint: String, private val login: String, pr
     /** List ETags and download only changed/new cards. No server deletion is inferred from a failed listing. */
     fun readBook(previous: List<MailContact> = emptyList()): List<MailContact> = readBook(base, previous)
 
-    private fun readBook(url: HttpUrl, previous: List<MailContact>): List<MailContact> {
+    private fun readBook(url: HttpUrl, previous: List<MailContact>): List<MailContact> =
+        observeCommunication(DiagnosticComponent.CARDDAV, DiagnosticProtocol.HTTPS, DiagnosticStage.CARDDAV_BOOK) {
+            readBookInternal(url, previous)
+        }
+
+    private fun readBookInternal(url: HttpUrl, previous: List<MailContact>): List<MailContact> {
         val xml = """<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getetag/><d:resourcetype/></d:prop></d:propfind>"""
         val entries = request(url, "PROPFIND", xml)
         require(entries.isNotEmpty()) { "Niepełna lista CardDAV." }
@@ -114,20 +129,32 @@ internal class MailCardDavClient(endpoint: String, private val login: String, pr
         }.also { require(it.size <= 10000 && it.map { contact -> contact.href }.distinct().size == it.size) }
     }
 
-    private fun download(url: HttpUrl, id: String?, listedTag: String): MailContact {
+    private fun download(url: HttpUrl, id: String?, listedTag: String): MailContact =
+        observeCommunication(DiagnosticComponent.CARDDAV, DiagnosticProtocol.HTTPS, DiagnosticStage.CARDDAV_DOWNLOAD) {
+            downloadInternal(url, id, listedTag)
+        }
+
+    private fun downloadInternal(url: HttpUrl, id: String?, listedTag: String): MailContact {
         require(allowed(url))
         val req = Request.Builder().url(url).header("Authorization", Credentials.basic(login, password, Charsets.UTF_8))
             .header("Accept", "text/vcard").header("Cache-Control", "no-store").get().build()
         return http.newCall(req).execute().use { response ->
             require(response.isSuccessful) { "CardDAV: HTTP ${response.code}" }
             val bytes = requireNotNull(response.body).byteStream().use { readMailBytes(it, 256 * 1024) }
-            val parsed = MailContactCodec.parse(String(bytes, Charsets.UTF_8), source).single()
+            val parsed = observeServicePayload(DiagnosticComponent.CARDDAV) {
+                MailContactCodec.parse(String(bytes, Charsets.UTF_8), source).single()
+            }
             parsed.copy(id = id ?: parsed.id, href = url.toString(), etag = response.header("ETag") ?: listedTag)
         }
     }
 
     /** Explicitly selected contact upload. New resources never overwrite existing resources. */
-    fun upload(contact: MailContact): MailContact {
+    fun upload(contact: MailContact): MailContact =
+        observeCommunication(DiagnosticComponent.CARDDAV, DiagnosticProtocol.HTTPS, DiagnosticStage.CARDDAV_UPLOAD) {
+            uploadInternal(contact)
+        }
+
+    private fun uploadInternal(contact: MailContact): MailContact {
         val updating = contact.source == source && contact.href.isNotBlank()
         val url = if (updating) requireNotNull(contact.href.toHttpUrlOrNull()) else
             base.newBuilder().addPathSegment(java.util.UUID.nameUUIDFromBytes(contact.id.toByteArray(Charsets.UTF_8)).toString() + ".vcf").build()
@@ -149,7 +176,12 @@ internal class MailCardDavClient(endpoint: String, private val login: String, pr
     }
 
     /** The Nextcloud addressbook home contains individual collections. */
-    fun readHome(previous: List<MailContact> = emptyList()): List<MailContact> {
+    fun readHome(previous: List<MailContact> = emptyList()): List<MailContact> =
+        observeCommunication(DiagnosticComponent.CARDDAV, DiagnosticProtocol.HTTPS, DiagnosticStage.CARDDAV_HOME) {
+            readHomeInternal(previous)
+        }
+
+    private fun readHomeInternal(previous: List<MailContact>): List<MailContact> {
         val xml = """<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:displayname/></d:prop></d:propfind>"""
         val books = request(base, "PROPFIND", xml).mapNotNull { response ->
             val property = successfulProperties(response)
