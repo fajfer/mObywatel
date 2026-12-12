@@ -65,6 +65,29 @@ class DiagnosticHistoryCodecTest {
         assertEquals(listOf(event()), DiagnosticHistoryCodec.decode(root.toString().toByteArray()))
     }
 
+    @Test fun versionTwoRoundTripPreservesAllTypedMetrics() {
+        val network = event().copy(component = DiagnosticComponent.APP, protocol = DiagnosticProtocol.LOCAL,
+            stage = DiagnosticStage.NETWORK_OBSERVATION, outcome = DiagnosticOutcome.OK,
+            network = DiagnosticNetworkSnapshot(DiagnosticNetworkAvailability.VALIDATED,
+                setOf(DiagnosticNetworkTransport.WIFI, DiagnosticNetworkTransport.VPN)))
+        val llm = event(sequence = 2).copy(component = DiagnosticComponent.AI, protocol = DiagnosticProtocol.LOCAL,
+            stage = DiagnosticStage.LLM_TOKEN_GENERATION, outcome = DiagnosticOutcome.OK,
+            llmMetrics = DiagnosticLlmMetrics(8, 200, null))
+        val memory = event(sequence = 3).copy(component = DiagnosticComponent.APP, protocol = DiagnosticProtocol.LOCAL,
+            stage = DiagnosticStage.APP_MEMORY_SAMPLE, outcome = DiagnosticOutcome.OK,
+            memorySample = DiagnosticMemorySample(1024, 4096, 2048, 10))
+        val events = listOf(network, llm, memory)
+        assertEquals(events, DiagnosticHistoryCodec.decode(DiagnosticHistoryCodec.encode(events)))
+    }
+
+    @Test fun rejectsUnexpectedMetricFieldsAndCoercedNumbers() {
+        val metrics = DiagnosticMetricJson.llm(DiagnosticLlmMetrics(8, 200, 30))
+        metrics.put("outputTokens", "8")
+        assertTrue(runCatching { DiagnosticMetricJson.readLlm(metrics) }.isFailure)
+        metrics.put("outputTokens", 8).put("prompt", "synthetic")
+        assertTrue(runCatching { DiagnosticMetricJson.readLlm(metrics) }.isFailure)
+    }
+
     @Test fun eventCountIsBoundedBeforeEncoding() {
         val events = (1..DiagnosticHistoryCodec.MAX_EVENTS + 1).map { event(sequence = it.toLong()) }
         assertTrue(runCatching { DiagnosticHistoryCodec.encode(events) }.isFailure)
