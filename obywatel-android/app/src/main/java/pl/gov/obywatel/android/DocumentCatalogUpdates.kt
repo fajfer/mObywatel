@@ -91,7 +91,9 @@ internal object DownloadedOfficialCatalog {
                 val target = file(context)
                 if (!target.baseFile.exists()) return@runCatching null
                 require(target.baseFile.length() <= DocumentCatalogUpdatePolicy.MAX_SNAPSHOT)
-                val root = StrictJsonObjectDecoder.decodeObject(target.readFully(), DocumentCatalogUpdatePolicy.MAX_SNAPSHOT, "katalog JSON")
+                val root = observeCommunication(DiagnosticComponent.JSON_CATALOG, DiagnosticProtocol.LOCAL, DiagnosticStage.CATALOG_CACHE_LOAD) {
+                    StrictJsonObjectDecoder.decodeObject(target.readFully(), DocumentCatalogUpdatePolicy.MAX_SNAPSHOT, "katalog JSON")
+                }
                 require(DocumentCatalogUpdatePolicy.shaPattern.matches(root.getString("commit")))
                 val docs = root.getJSONObject("documents")
                 val shipped = BundledOfficialContent.documents(context)
@@ -120,7 +122,9 @@ internal object DownloadedOfficialCatalog {
     }
     private val http = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS)
-        .callTimeout(35, TimeUnit.SECONDS).build()
+        .callTimeout(35, TimeUnit.SECONDS)
+        .eventListenerFactory(IntegrationNetworkEvents.factory(DiagnosticComponent.JSON_CATALOG))
+        .addInterceptor(IntegrationDiagnosticInterceptor(DiagnosticComponent.JSON_CATALOG)).build()
     private fun fetch(url: String, limit: Int): ByteArray {
         val request = Request.Builder().url(url).header("Accept", "application/json")
             .header("User-Agent", "DocumentCatalogUpdater/1").build()
@@ -148,45 +152,63 @@ internal object DownloadedOfficialCatalog {
     fun update(context: Context, manual: Boolean): Boolean = synchronized(updateLock) {
         val p = prefs(context)
         val startingGeneration = synchronized(this) { generation }
-        if (!manual && !enabled(context)) return@synchronized true
+        if (!manual && !enabled(context)) {
+            recordLocalDecision(LocalOperationDecision.CATALOG_DISABLED)
+            return@synchronized true
+        }
         try {
             val policy = DocumentCatalogUpdatePolicy
             val api = "https://api.github.com/repos/${policy.REPO}"
-            val revision = JSONObject(fetch("$api/commits/main", 2 * 1024 * 1024).toString(Charsets.UTF_8)).getString("sha")
-            require(policy.shaPattern.matches(revision))
+            val revisionPayload = fetch("$api/commits/main", 2 * 1024 * 1024)
+            val revision = observeCommunication(DiagnosticComponent.JSON_CATALOG, DiagnosticProtocol.LOCAL, DiagnosticStage.CATALOG_REVISION) {
+                JSONObject(revisionPayload.toString(Charsets.UTF_8)).getString("sha").also { require(policy.shaPattern.matches(it)) }
+            }
             val old = snapshot(context)
             if (old?.optString("commit") == revision) {
                 synchronized(this) {
                     if (startingGeneration == generation) p.edit().putLong("checkedAt", System.currentTimeMillis()).apply()
                 }
+                recordLocalDecision(LocalOperationDecision.CATALOG_UNCHANGED)
                 return@synchronized true
             }
-            val listing = JSONArray(fetch("$api/contents/${policy.PATH}?ref=$revision", 2 * 1024 * 1024).toString(Charsets.UTF_8))
-            require(listing.length() <= 1000)
-            val hashes = mutableMapOf<String, String>()
-            for (i in 0 until listing.length()) {
+            val listingPayload = fetch("$api/contents/${policy.PATH}?ref=$revision", 2 * 1024 * 1024)
+            val hashes = observeCommunication(DiagnosticComponent.JSON_CATALOG, DiagnosticProtocol.LOCAL, DiagnosticStage.CATALOG_LISTING) {
+                val listing = JSONArray(listingPayload.toString(Charsets.UTF_8))
+                require(listing.length() <= 1000)
+                val result = mutableMapOf<String, String>()
+                for (i in 0 until listing.length()) {
                 val item = listing.getJSONObject(i)
                 val name = item.getString("name")
                 if (item.getString("type") == "file" && name.endsWith(".json")) {
                     val id = name.removeSuffix(".json")
                     require(policy.idPattern.matches(id) && item.getString("path") == "${policy.PATH}/$name")
                     val hash = item.getString("sha")
-                    require(policy.shaPattern.matches(hash) && hashes.put(id, hash) == null)
+                    require(policy.shaPattern.matches(hash) && result.put(id, hash) == null)
                 }
+                }
+                result
             }
             fun raw(id: String): ByteArray {
                 val bytes = fetch("https://raw.githubusercontent.com/${policy.REPO}/$revision/${policy.PATH}/$id.json", policy.MAX_FILE)
-                require(policy.gitBlobSha(bytes) == hashes[id]) { "Niezgodny skrót pliku." }
+                observeCommunication(DiagnosticComponent.JSON_CATALOG, DiagnosticProtocol.LOCAL, DiagnosticStage.CATALOG_BLOB_VERIFY) {
+                    require(policy.gitBlobSha(bytes) == hashes[id]) { "Niezgodny skrót pliku." }
+                }
                 return bytes
             }
-            val ids = policy.manifest(StrictJsonObjectDecoder.decodeObject(raw("index"), policy.MAX_FILE, "indeks"))
-            require(hashes.keys - "index" == ids)
+            val manifestBytes = raw("index")
             val shipped = BundledOfficialContent.documents(context)
             val known = shipped.keys().asSequence().toSet()
-            require(ids.containsAll(known)) { "Niekompletny katalog." }
+            val ids = observeCommunication(DiagnosticComponent.JSON_CATALOG, DiagnosticProtocol.LOCAL, DiagnosticStage.CATALOG_MANIFEST) {
+                policy.manifest(StrictJsonObjectDecoder.decodeObject(manifestBytes, policy.MAX_FILE, "indeks")).also {
+                    require(hashes.keys - "index" == it)
+                    require(it.containsAll(known)) { "Niekompletny katalog." }
+                }
+            }
             val docs = JSONObject()
             val blobs = JSONObject()
             var incompatible = 0
+            val compatibility = CommunicationObservation(DiagnosticComponent.JSON_CATALOG, DiagnosticProtocol.LOCAL, DiagnosticStage.CATALOG_COMPATIBILITY)
+            try {
             known.forEach { id ->
                 val baseline = shipped.getJSONObject(id)
                 val bytes = context.assets.open("content/documents/official/$id.json").use { it.readBytes() }
@@ -208,17 +230,28 @@ internal object DownloadedOfficialCatalog {
                     else -> hash
                 })
             }
+            compatibility.success()
+            } catch (failure: Exception) {
+                compatibility.failed(failure)
+                throw failure
+            }
+            if (incompatible > 0) recordLocalDecision(LocalOperationDecision.CATALOG_INCOMPATIBLE)
             val next = JSONObject().put("commit", revision).put("documents", docs).put("blobs", blobs)
             val data = next.toString().toByteArray(Charsets.UTF_8)
             require(data.size <= policy.MAX_SNAPSHOT)
             synchronized(this) publish@{
                 // A user reset during download wins, even for an explicit refresh.
-                if (startingGeneration != generation || (!manual && !enabled(context))) return@publish
-                val target = file(context)
-                val output = target.startWrite()
-                try { output.write(data); target.finishWrite(output) }
-                catch (failure: Exception) { target.failWrite(output); throw failure }
-                snapshot = next; loaded = true
+                if (startingGeneration != generation || (!manual && !enabled(context))) {
+                    recordLocalDecision(LocalOperationDecision.CATALOG_SUPERSEDED)
+                    return@publish
+                }
+                observeCommunication(DiagnosticComponent.JSON_CATALOG, DiagnosticProtocol.LOCAL, DiagnosticStage.CATALOG_COMMIT) {
+                    val target = file(context)
+                    val output = target.startWrite()
+                    try { output.write(data); target.finishWrite(output) }
+                    catch (failure: Exception) { target.failWrite(output); throw failure }
+                    snapshot = next; loaded = true
+                }
                 p.edit().putString("status", "Sprawdzono ${known.size} dokumentów. Pominięto ${incompatible + (ids - known).size} zmian wymagających nowej wersji aplikacji.")
                     .putLong("checkedAt", System.currentTimeMillis()).apply()
             }
@@ -254,15 +287,19 @@ internal object DocumentCatalogUpdateScheduler {
         ).build()
         val request = PeriodicWorkRequestBuilder<DocumentCatalogUpdateWorker>(24, TimeUnit.HOURS)
             .setConstraints(constraints).build()
-        manager.enqueueUniquePeriodicWork(PERIODIC,
-            if (replace) ExistingPeriodicWorkPolicy.UPDATE else ExistingPeriodicWorkPolicy.KEEP, request)
+        observeCommunication(DiagnosticComponent.JSON_CATALOG, DiagnosticProtocol.LOCAL, DiagnosticStage.CATALOG_SCHEDULE) {
+            manager.enqueueUniquePeriodicWork(PERIODIC,
+                if (replace) ExistingPeriodicWorkPolicy.UPDATE else ExistingPeriodicWorkPolicy.KEEP, request)
+        }
     }
     fun request(context: Context) {
         val constraints = Constraints.Builder().setRequiredNetworkType(
             if (DownloadedOfficialCatalog.wifiOnly(context)) NetworkType.UNMETERED else NetworkType.CONNECTED
         ).build()
-        WorkManager.getInstance(context).enqueueUniqueWork(MANUAL, ExistingWorkPolicy.KEEP,
-            OneTimeWorkRequestBuilder<DocumentCatalogUpdateWorker>()
-                .setInputData(workDataOf("manual" to true)).setConstraints(constraints).build())
+        observeCommunication(DiagnosticComponent.JSON_CATALOG, DiagnosticProtocol.LOCAL, DiagnosticStage.CATALOG_SCHEDULE) {
+            WorkManager.getInstance(context).enqueueUniqueWork(MANUAL, ExistingWorkPolicy.KEEP,
+                OneTimeWorkRequestBuilder<DocumentCatalogUpdateWorker>()
+                    .setInputData(workDataOf("manual" to true)).setConstraints(constraints).build())
+        }
     }
 }
