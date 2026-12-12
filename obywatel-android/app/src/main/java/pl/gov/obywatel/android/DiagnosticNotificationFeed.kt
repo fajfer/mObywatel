@@ -69,6 +69,7 @@ internal fun DiagnosticNotificationFeed(
     var outcome by remember { mutableStateOf<DiagnosticOutcome?>(null) }
     var unreadOnly by remember { mutableStateOf(false) }
     var limit by remember { mutableIntStateOf(30) }
+    var groupByOperation by remember { mutableStateOf(false) }
     var advanced by remember { mutableStateOf(false) }
     var protocol by remember { mutableStateOf<DiagnosticProtocol?>(null) }
     var stage by remember { mutableStateOf<DiagnosticStage?>(null) }
@@ -142,21 +143,42 @@ internal fun DiagnosticNotificationFeed(
         OutlinedButton(enabled = allNotifications.isNotEmpty(), modifier = Modifier.fillMaxWidth(), onClick = {
             clipboard.setText(AnnotatedString(diagnosticReport(allNotifications.asReversed())))
         }) { Text("Kopiuj wszystkie DEBUG i ERROR (${allNotifications.size})") }
+        DiagnosticExportPanel(visible, allNotifications, state.evictedEvents, state.evictedNotificationEvents)
+        DiagnosticRepeatedErrorPanel(visible)
+        DiagnosticObservationPanel(state)
         if (visible.isEmpty()) Text("Brak powiadomień diagnostycznych.")
-        visible.take(limit).forEach { event ->
-            key(event.sequence) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Checkbox(checked = groupByOperation, onCheckedChange = { groupByOperation = it },
+                modifier = Modifier.testTag("notification-group-operation"))
+            Text("Grupuj widoczne komunikaty według operacji")
+        }
+        val groups = remember(visible, limit, groupByOperation) {
+            groupDiagnosticNotifications(visible.take(limit), groupByOperation)
+        }
+        groups.forEach { group ->
+            key(group.events.first().sequence) {
                 Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                     Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("${event.level} · ${event.component.name} · ${event.stage.name}",
-                            fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium,
-                            color = if (event.level == DiagnosticLevel.ERROR) MaterialTheme.colorScheme.error
-                            else MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (event.level != DiagnosticLevel.VERBOSE && event.sequence > state.acknowledgedNotificationSequence)
-                            Text("Nowe", style = MaterialTheme.typography.labelSmall)
-                        Text(event.reportLine(), style = MaterialTheme.typography.bodySmall)
-                        val destination = diagnosticModuleDestination(event.component)
-                        if (destination != null && onOpenModule != null) {
-                            TextButton(onClick = { onOpenModule(destination) }) { Text(destination.label) }
+                        group.operationId?.let {
+                            Text("Operacja $it · ${group.events.size} zdarzeń",
+                                fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                        }
+                        group.events.forEachIndexed { index, event ->
+                            if (index > 0) HorizontalDivider()
+                            Text("${event.level} · ${event.component.name} · ${event.stage.name}",
+                                fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium,
+                                color = if (event.level == DiagnosticLevel.ERROR) MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (event.level != DiagnosticLevel.VERBOSE && event.sequence > state.acknowledgedNotificationSequence)
+                                Text("Nowe", style = MaterialTheme.typography.labelSmall)
+                            Text(diagnosticLocalDisplayLine(event), style = MaterialTheme.typography.bodySmall)
+                            if (event.outcome == DiagnosticOutcome.ERROR) {
+                                Text(diagnosticRemediationHint(event.error), style = MaterialTheme.typography.bodySmall)
+                            }
+                            val destination = diagnosticModuleDestination(event.component)
+                            if (destination != null && onOpenModule != null) {
+                                TextButton(onClick = { onOpenModule(destination) }) { Text(destination.label) }
+                            }
                         }
                     }
                 }
