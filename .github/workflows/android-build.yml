@@ -9,14 +9,25 @@ on:
     paths:
       - "obywatel-android/**"
       - ".github/workflows/android-build.yml"
+      - ".github/actions/android-ci-cache/**"
+      - ".github/actions/android-ci-shared-pr/**"
+      - "scripts/android_ci_sign_apk.sh"
+      - "scripts/android_ci_apk_payload.py"
+      - "graphic-originals/full-webp/drawable-nodpi/**"
   pull_request:
     paths:
       - "obywatel-android/**"
       - ".github/workflows/android-build.yml"
+      - ".github/actions/android-ci-cache/**"
+      - ".github/actions/android-ci-shared-pr/**"
+      - "scripts/android_ci_sign_apk.sh"
+      - "scripts/android_ci_apk_payload.py"
+      - "graphic-originals/full-webp/drawable-nodpi/**"
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: android-build-${{ github.ref }}
@@ -55,17 +66,39 @@ jobs:
             ${{ steps.native-toolchain.outputs.cmake }}
           key: android-native-${{ runner.os }}-${{ runner.arch }}-ndk29.0.13113456-cmake3.31.6-v1
 
-      - name: Install pinned Android native toolchain
-        run: sdkmanager "ndk;29.0.13113456" "cmake;3.31.6"
+      - name: Install pinned Android native toolchain if missing
+        run: |
+          if [ ! -x "$ANDROID_HOME/ndk/29.0.13113456/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" ] || [ ! -x "$ANDROID_HOME/cmake/3.31.6/bin/cmake" ]; then
+            sdkmanager "ndk;29.0.13113456" "cmake;3.31.6"
+          fi
 
       - name: Set up Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.3.1"
+          cache-read-only: ${{ github.ref != 'refs/heads/main' || github.event_name == 'pull_request' }}
+
+      - name: Restore compiler results
+        id: compiler-cache
+        uses: ./.github/actions/android-ci-cache
+        with:
+          profile: build-only
 
       - name: Run Android JVM unit tests
         working-directory: obywatel-android
-        run: gradle --no-daemon :app:testDebugUnitTest :pades-validator:test :pades-android:testDebugUnitTest
+        run: gradle --daemon --max-workers="$OBYWATEL_GRADLE_WORKERS" "-Dorg.gradle.jvmargs=-Xmx${OBYWATEL_GRADLE_HEAP_MB}m -Dfile.encoding=UTF-8" --console=plain --profile --continue :app:testDebugUnitTest :pades-validator:test :pades-android:testDebugUnitTest
+
+      - name: Archive all JVM unit test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: prototype-jvm-reports
+          path: |
+            obywatel-android/app/build/test-results/testDebugUnitTest/
+            obywatel-android/pades-validator/build/test-results/test/
+            obywatel-android/pades-android/build/test-results/testDebugUnitTest/
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Validate DOCX package with LibreOffice Writer
         run: |
@@ -78,33 +111,56 @@ jobs:
           libreoffice --headless --convert-to pdf --outdir "$RUNNER_TEMP/docx-roundtrip" "$DOCX"
           test -s "$RUNNER_TEMP/docx-roundtrip/pdf2ocr2doc-test-fixture.pdf"
 
-      - name: Configure stable Android signing key
-        id: configure-stable-signing
+      - name: Reuse the shared APK from the exact current revision
+        id: shared
+        uses: ./.github/actions/android-ci-shared-pr
+
+      - name: Copy already assembled APK
+        if: steps.shared.outputs.ready == 'true'
+        run: |
+          mkdir -p obywatel-android/app/build/outputs/apk/debug
+          cp "$RUNNER_TEMP/focused-shared-apks/app-debug.apk" obywatel-android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Build Android debug APK if no shared build is available
+        if: steps.shared.outputs.ready != 'true'
+        working-directory: obywatel-android
+        run: gradle --daemon --max-workers="$OBYWATEL_GRADLE_WORKERS" "-Dorg.gradle.jvmargs=-Xmx${OBYWATEL_GRADLE_HEAP_MB}m -Dfile.encoding=UTF-8" --console=plain --configuration-cache --configuration-cache-problems=fail --profile :app:assembleDebug
+
+      - name: Sign standalone APK without Gradle rebuild
         if: github.event_name != 'pull_request'
+        id: standalone-sign
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
-            echo "::warning::Stable signing secrets are not configured; building an unsigned-for-release debug variant with the runner debug key. Do not distribute this APK as an update."
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          SIGNING_DIR="$RUNNER_TEMP/android-signing"
-          mkdir -p "$SIGNING_DIR"
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$SIGNING_DIR/upload-key.p12"
-          chmod 600 "$SIGNING_DIR/upload-key.p12"
-          echo "ANDROID_KEYSTORE_FILE=$SIGNING_DIR/upload-key.p12" >> "$GITHUB_ENV"
-          echo "ANDROID_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
-          echo "ANDROID_KEY_ALIAS=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
-          echo "ANDROID_KEY_PASSWORD=$ANDROID_KEY_PASSWORD" >> "$GITHUB_ENV"
-          echo "configured=true" >> "$GITHUB_OUTPUT"
+          bash scripts/android_ci_sign_apk.sh "$GITHUB_WORKSPACE/obywatel-android/app/build/outputs/apk/debug/app-debug.apk" "$RUNNER_TEMP/standalone-signed"
+          cp "$RUNNER_TEMP/standalone-signed/app-debug.apk" obywatel-android/app/build/outputs/apk/debug/app-debug.apk
 
-      - name: Build Android debug APK
-        working-directory: obywatel-android
-        run: gradle --no-daemon :app:assembleDebug
+      - name: Report native compiler cache statistics
+        if: always()
+        run: |
+          if command -v ccache >/dev/null && [ -n "${CCACHE_DIR:-}" ]; then
+            ccache --show-stats | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Archive Gradle timing reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-build-profiles
+          path: obywatel-android/build/reports/profile/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Save reusable native compilation results on main only
+        continue-on-error: true
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.shared.outputs.ready != 'true' && steps.compiler-cache.outputs.native-cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/obywatel-ccache
+          key: ${{ steps.compiler-cache.outputs.native-cache-key }}
 
       - name: Upload standalone debug APK
         uses: actions/upload-artifact@v7

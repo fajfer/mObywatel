@@ -39,7 +39,9 @@ class LocalPreviewCaptionEditorTest {
             composeRule.runOnIdle {
                 assertEquals(LocalPreviewCaptions("Materiał szkoleniowy", "Kopia do nauki"),
                     LocalPreviewCaptionPreferences.read(preferences))
-                assertTrue(DocumentProvenance.LOCAL_PREVIEW_NOTICE.contains("nieurzędowy"))
+                assertEquals(DocumentProvenance.LOCAL_PREVIEW_NOTICE, DocumentProvenance.notice(DocumentOrigin.LOCAL_PRIVATE))
+                assertTrue(DocumentProvenance.LOCAL_PREVIEW_NOTICE.contains("oświadczenie", ignoreCase = true))
+                assertTrue(DocumentProvenance.LOCAL_PREVIEW_NOTICE.contains("nie zastępuje potwierdzenia", ignoreCase = true))
             }
             composeRule.onNodeWithText("Przywróć domyślne napisy").performScrollTo().performClick()
             composeRule.onNodeWithTag("preview-caption-top").assertTextContains(DEFAULT_PREVIEW_TOP_CAPTION)

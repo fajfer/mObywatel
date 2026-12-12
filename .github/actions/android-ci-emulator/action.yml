@@ -1,0 +1,61 @@
+# SPDX-FileCopyrightText: 2026 mObywatel-2.0 contributors
+# SPDX-License-Identifier: EUPL-1.2
+name: Prepare shared Android emulator test inputs
+description: Verify same-workflow APKs and restore a clean AVD snapshot
+inputs:
+  api-level:
+    required: true
+    description: Android API level, 26 or 34
+runs:
+  using: composite
+  steps:
+    - name: Set up Android SDK
+      uses: android-actions/setup-android@v3
+      with:
+        cmdline-tools-version: latest
+        packages: platform-tools
+    - name: Download compiled APKs
+      uses: actions/download-artifact@v4
+      with:
+        name: shared-android-apks
+        path: ${{ runner.temp }}/shared-android-apks
+    - name: Verify APK set and enable KVM
+      shell: bash
+      run: |
+        set -euo pipefail
+        cd "$RUNNER_TEMP/shared-android-apks"
+        sha256sum -c SHA256SUMS
+        test "$(cat revision.txt)" = "$GITHUB_SHA"
+        if [ -e /dev/kvm ]; then sudo chmod 666 /dev/kvm; fi
+    - name: Identify runner image generation
+      id: image-generation
+      shell: bash
+      run: echo "version=${ImageVersion:-$GITHUB_RUN_ID}" >> "$GITHUB_OUTPUT"
+    - name: Restore clean emulator snapshot
+      id: avd
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          ~/.android/avd/*
+        key: clean-avd-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.image-generation.outputs.version }}-${{ inputs.api-level }}-google_apis-x86_64-pixel_2
+    - name: Create clean AVD snapshot on trusted main
+      if: steps.avd.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      uses: reactivecircus/android-emulator-runner@v2
+      with:
+        api-level: ${{ inputs.api-level }}
+        target: google_apis
+        arch: x86_64
+        profile: pixel_2
+        force-avd-creation: true
+        emulator-boot-timeout: 600
+        disable-animations: false
+        emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+        script: adb shell getprop sys.boot_completed
+    - name: Save clean AVD before installing any test or application APK
+      if: steps.avd.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      continue-on-error: true
+      uses: actions/cache/save@v4
+      with:
+        path: |
+          ~/.android/avd/*
+        key: ${{ steps.avd.outputs.cache-primary-key }}

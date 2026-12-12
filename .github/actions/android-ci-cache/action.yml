@@ -1,0 +1,65 @@
+# SPDX-FileCopyrightText: 2026 mObywatel-2.0 contributors
+# SPDX-License-Identifier: EUPL-1.2
+name: Android CI compiler cache
+description: Restore bounded native object cache and keep version stable within a runner job
+inputs:
+  profile:
+    description: build-only for compile jobs; combined for jobs with an emulator
+    default: combined
+    required: false
+outputs:
+  native-cache-key:
+    description: Exact key for the native object cache
+    value: ${{ steps.native-cache.outputs.cache-primary-key }}
+  native-cache-hit:
+    description: Exact native object cache hit
+    value: ${{ steps.native-cache.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    - name: Configure compilation environment
+      shell: bash
+      run: |
+        set -euo pipefail
+        if ! command -v ccache >/dev/null; then
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ccache
+        fi
+        ccache --version
+        echo "OBYWATEL_BUILD_EPOCH=$(date -u +%s)" >> "$GITHUB_ENV"
+        echo "OBYWATEL_ENABLE_CCACHE=1" >> "$GITHUB_ENV"
+        # Leave memory for Kotlin, native compiler processes, and the OS.
+        available_kib=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
+        cpus=$(nproc)
+        heap=2048
+        workers=2
+        if [ "${{ inputs.profile }}" = "build-only" ]; then
+          if [ "$available_kib" -ge 12582912 ] && [ "$cpus" -ge 4 ]; then
+            heap=4096
+            workers=3
+          elif [ "$available_kib" -ge 8388608 ]; then
+            heap=3072
+          fi
+        fi
+        if [ "$cpus" -lt "$workers" ]; then workers="$cpus"; fi
+        echo "OBYWATEL_GRADLE_WORKERS=$workers" >> "$GITHUB_ENV"
+        echo "OBYWATEL_GRADLE_HEAP_MB=$heap" >> "$GITHUB_ENV"
+        printf 'Gradle heap: %s MiB; workers: %s; available memory: %s KiB\n' "$heap" "$workers" "$available_kib" >> "$GITHUB_STEP_SUMMARY"
+        echo "CCACHE_DIR=$RUNNER_TEMP/obywatel-ccache" >> "$GITHUB_ENV"
+        echo "CCACHE_MAXSIZE=600M" >> "$GITHUB_ENV"
+        echo "CCACHE_COMPILERCHECK=content" >> "$GITHUB_ENV"
+        echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+    - name: Restore native compilation results
+      id: native-cache
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ runner.temp }}/obywatel-ccache
+        key: android-objects-v1-${{ runner.os }}-${{ runner.arch }}-ndk29.0.13113456-cmake3.31.6-${{ hashFiles('obywatel-android/app/src/main/cpp/**', 'obywatel-android/app/build.gradle.kts') }}
+        restore-keys: |
+          android-objects-v1-${{ runner.os }}-${{ runner.arch }}-ndk29.0.13113456-cmake3.31.6-
+    - name: Initialize native cache statistics
+      shell: bash
+      run: |
+        mkdir -p "$CCACHE_DIR"
+        ccache --zero-stats
+        ccache --show-stats

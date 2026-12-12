@@ -1,0 +1,164 @@
+# SPDX-FileCopyrightText: 2026 mObywatel-2.0 contributors
+# SPDX-License-Identifier: EUPL-1.2
+name: Android CI performance benchmark
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/android-ci-benchmark.yml"
+      - "scripts/android_ci_benchmark.sh"
+permissions:
+  contents: read
+concurrency:
+  group: android-ci-benchmark-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  benchmark:
+    name: Cold/warm compilation pair ${{ matrix.sample }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [1, 2, 3]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: latest
+          packages: platform-tools platforms;android-37.0 build-tools;36.0.0
+
+      - name: Locate pinned Android native toolchain
+        id: native-toolchain
+        run: |
+          echo "ndk=${ANDROID_HOME:?}/ndk/29.0.13113456" >> "$GITHUB_OUTPUT"
+          echo "cmake=${ANDROID_HOME:?}/cmake/3.31.6" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pinned Android native toolchain
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ steps.native-toolchain.outputs.ndk }}
+            ${{ steps.native-toolchain.outputs.cmake }}
+          key: android-native-${{ runner.os }}-${{ runner.arch }}-ndk29.0.13113456-cmake3.31.6-v1
+
+      - name: Install pinned Android native toolchain if missing
+        run: |
+          if [ ! -x "$ANDROID_HOME/ndk/29.0.13113456/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" ] || [ ! -x "$ANDROID_HOME/cmake/3.31.6/bin/cmake" ]; then
+            sdkmanager "ndk;29.0.13113456" "cmake;3.31.6"
+          fi
+
+      - name: Set up Gradle 9.3.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+          cache-read-only: true
+
+      - name: Restore compiler results
+        id: compiler-cache
+        uses: ./.github/actions/android-ci-cache
+        with:
+          profile: build-only
+
+      - name: Run paired cold and warm measurements
+        run: bash scripts/android_ci_benchmark.sh
+      - name: Archive measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-benchmark-${{ matrix.sample }}
+          path: ${{ runner.temp }}/android-benchmark/
+          if-no-files-found: warn
+  configuration-cache:
+    name: Strict Gradle configuration cache probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: latest
+          packages: platform-tools platforms;android-37.0 build-tools;36.0.0
+
+      - name: Locate pinned Android native toolchain
+        id: native-toolchain
+        run: |
+          echo "ndk=${ANDROID_HOME:?}/ndk/29.0.13113456" >> "$GITHUB_OUTPUT"
+          echo "cmake=${ANDROID_HOME:?}/cmake/3.31.6" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pinned Android native toolchain
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ steps.native-toolchain.outputs.ndk }}
+            ${{ steps.native-toolchain.outputs.cmake }}
+          key: android-native-${{ runner.os }}-${{ runner.arch }}-ndk29.0.13113456-cmake3.31.6-v1
+
+      - name: Install pinned Android native toolchain if missing
+        run: |
+          if [ ! -x "$ANDROID_HOME/ndk/29.0.13113456/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" ] || [ ! -x "$ANDROID_HOME/cmake/3.31.6/bin/cmake" ]; then
+            sdkmanager "ndk;29.0.13113456" "cmake;3.31.6"
+          fi
+
+      - name: Set up Gradle 9.3.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+          cache-read-only: true
+
+      - name: Restore compiler results
+        id: compiler-cache
+        uses: ./.github/actions/android-ci-cache
+        with:
+          profile: build-only
+
+      - name: Check configuration cache storage and reuse
+        working-directory: obywatel-android
+        run: |
+          set -euo pipefail
+          for pass in 1 2; do
+            gradle --daemon --max-workers="$OBYWATEL_GRADLE_WORKERS" "-Dorg.gradle.jvmargs=-Xmx${OBYWATEL_GRADLE_HEAP_MB}m -Dfile.encoding=UTF-8" --console=plain --configuration-cache --configuration-cache-problems=fail :app:assembleDebug :app:assembleDebugAndroidTest :pades-android:assembleDebugAndroidTest | tee "$RUNNER_TEMP/config-cache-$pass.log"
+          done
+          grep -E 'Reusing configuration cache|Configuration cache entry reused' "$RUNNER_TEMP/config-cache-2.log"
+      - name: Archive configuration cache diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: configuration-cache-probe
+          path: |
+            ${{ runner.temp }}/config-cache-*.log
+            obywatel-android/build/reports/configuration-cache/
+          if-no-files-found: warn
+  summary:
+    name: Compare all six compilation timings
+    needs: benchmark
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: android-benchmark-*
+          path: ${{ runner.temp }}/benchmark-results
+          merge-multiple: false
+      - name: Report median measured speedup
+        run: python3 scripts/android_ci_benchmark_summary.py "$RUNNER_TEMP/benchmark-results" | tee -a "$GITHUB_STEP_SUMMARY"

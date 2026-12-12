@@ -26,7 +26,7 @@ import org.junit.Test
 class LocalPreviewLayoutTest {
     @get:Rule val composeRule = createComposeRule()
 
-    private val notice = "WZÓR • Podgląd lokalny — nie potwierdza autentyczności"
+    private val notice = DEFAULT_PREVIEW_TOP_CAPTION
 
     // A deliberately fictitious sample: no real personal data, no institutional marks,
     // no actual document number, no validity assertion and no sharing actions.

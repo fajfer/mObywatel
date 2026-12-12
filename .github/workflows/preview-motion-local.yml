@@ -12,9 +12,13 @@ on:
       - "obywatel-android/app/src/main/AndroidManifest.xml"
       - "obywatel-android/app/build.gradle.kts"
       - ".github/workflows/preview-motion-local.yml"
+      - ".github/actions/android-ci-cache/**"
+      - ".github/actions/android-ci-shared-pr/**"
+      - "scripts/android_ci_instrumentation.py"
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: preview-motion-local-${{ github.ref }}
@@ -30,7 +34,12 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Reuse shared APK set if available
+        id: shared
+        uses: ./.github/actions/android-ci-shared-pr
+
       - name: Set up JDK 17
+        if: steps.shared.outputs.ready != 'true'
         uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -43,12 +52,14 @@ jobs:
           packages: platform-tools platforms;android-37.0 build-tools;36.0.0
 
       - name: Locate pinned Android native toolchain
+        if: steps.shared.outputs.ready != 'true'
         id: native-toolchain
         run: |
           echo "ndk=${ANDROID_HOME:?}/ndk/29.0.13113456" >> "$GITHUB_OUTPUT"
           echo "cmake=${ANDROID_HOME:?}/cmake/3.31.6" >> "$GITHUB_OUTPUT"
 
       - name: Cache pinned Android native toolchain
+        if: steps.shared.outputs.ready != 'true'
         uses: actions/cache@v4
         with:
           path: |
@@ -56,13 +67,24 @@ jobs:
             ${{ steps.native-toolchain.outputs.cmake }}
           key: android-native-${{ runner.os }}-${{ runner.arch }}-ndk29.0.13113456-cmake3.31.6-v1
 
-      - name: Install pinned Android native toolchain
-        run: sdkmanager "ndk;29.0.13113456" "cmake;3.31.6"
+      - name: Install pinned Android native toolchain if missing
+        if: steps.shared.outputs.ready != 'true'
+        run: |
+          if [ ! -x "$ANDROID_HOME/ndk/29.0.13113456/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" ] || [ ! -x "$ANDROID_HOME/cmake/3.31.6/bin/cmake" ]; then
+            sdkmanager "ndk;29.0.13113456" "cmake;3.31.6"
+          fi
 
       - name: Set up Gradle
+        if: steps.shared.outputs.ready != 'true'
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.3.1"
+          cache-read-only: ${{ github.ref != 'refs/heads/main' || github.event_name == 'pull_request' }}
+
+      - name: Restore compiler results
+        if: steps.shared.outputs.ready != 'true'
+        id: compiler-cache
+        uses: ./.github/actions/android-ci-cache
 
       - name: Enable KVM access
         run: |
@@ -79,7 +101,14 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-snapshot-save
           script: |
-            gradle -p obywatel-android --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=pl.gov.obywatel.android.PreviewMotionEnvironmentInstrumentedTest,pl.gov.obywatel.android.PreviewReducedMotionControlsTest,pl.gov.obywatel.android.PreviewMotionControlsAdaptationTest,pl.gov.obywatel.android.PreviewMotionControlsTest
+            if [ "${{ steps.shared.outputs.ready }}" = "true" ]; then python3 scripts/android_ci_instrumentation.py --target-apk "$RUNNER_TEMP/focused-shared-apks/app-debug.apk" --test-apk "$RUNNER_TEMP/focused-shared-apks/app-test.apk" --runner pl.gov.obywatel.android.prototype.test/androidx.test.runner.AndroidJUnitRunner --class-filter pl.gov.obywatel.android.PreviewMotionEnvironmentInstrumentedTest,pl.gov.obywatel.android.PreviewReducedMotionControlsTest,pl.gov.obywatel.android.PreviewMotionControlsAdaptationTest,pl.gov.obywatel.android.PreviewMotionControlsTest --report "$RUNNER_TEMP/focused-instrumentation/result.txt" --timeout 1800; else gradle -p obywatel-android --daemon --max-workers=2 --console=plain :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=pl.gov.obywatel.android.PreviewMotionEnvironmentInstrumentedTest,pl.gov.obywatel.android.PreviewReducedMotionControlsTest,pl.gov.obywatel.android.PreviewMotionControlsAdaptationTest,pl.gov.obywatel.android.PreviewMotionControlsTest; fi
+
+      - name: Report native compiler cache statistics
+        if: always()
+        run: |
+          if command -v ccache >/dev/null && [ -n "${CCACHE_DIR:-}" ]; then
+            ccache --show-stats | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Archive focused test results
         if: always()
@@ -89,5 +118,6 @@ jobs:
           path: |
             obywatel-android/app/build/reports/androidTests/connected/debug
             obywatel-android/app/build/outputs/androidTest-results/connected/debug
+            ${{ runner.temp }}/focused-instrumentation/
           if-no-files-found: warn
           retention-days: 7

@@ -8,27 +8,43 @@ on:
     paths:
       - "obywatel-android/**"
       - ".github/workflows/android-gui.yml"
+      - ".github/actions/android-ci-cache/**"
+      - ".github/actions/android-ci-emulator/**"
+      - "scripts/android_ci_*.py"
+      - "scripts/test_android_ci_*.py"
+      - "scripts/android_ci_sign_apk.sh"
+      - "graphic-originals/full-webp/drawable-nodpi/**"
+      - ".github/actions/android-ci-shared-pr/**"
+      - ".github/workflows/android-build.yml"
   pull_request:
     branches: [main]
     paths:
       - "obywatel-android/**"
       - ".github/workflows/android-gui.yml"
+      - ".github/actions/android-ci-cache/**"
+      - ".github/actions/android-ci-emulator/**"
+      - "scripts/android_ci_*.py"
+      - "scripts/test_android_ci_*.py"
+      - "scripts/android_ci_sign_apk.sh"
+      - "graphic-originals/full-webp/drawable-nodpi/**"
+      - ".github/actions/android-ci-shared-pr/**"
+      - ".github/workflows/android-build.yml"
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: android-gui-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  android:
-    name: Android tests and debug APK
-    # This job publishes on main only after the minimum-API JNI gate succeeds.
-    needs: native-api26
+  build:
+    name: Assemble shared application and instrumentation APKs
+    outputs:
+      apk-ready: ${{ steps.shared-upload.outcome == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 40
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -59,105 +75,279 @@ jobs:
             ${{ steps.native-toolchain.outputs.cmake }}
           key: android-native-${{ runner.os }}-${{ runner.arch }}-ndk29.0.13113456-cmake3.31.6-v1
 
-      - name: Install pinned Android native toolchain
-        run: sdkmanager "ndk;29.0.13113456" "cmake;3.31.6"
+      - name: Install pinned Android native toolchain if missing
+        run: |
+          if [ ! -x "$ANDROID_HOME/ndk/29.0.13113456/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" ] || [ ! -x "$ANDROID_HOME/cmake/3.31.6/bin/cmake" ]; then
+            sdkmanager "ndk;29.0.13113456" "cmake;3.31.6"
+          fi
 
       - name: Set up Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.3.1"
+          cache-read-only: ${{ github.ref != 'refs/heads/main' || github.event_name == 'pull_request' }}
+
+      - name: Restore compiler results
+        id: compiler-cache
+        uses: ./.github/actions/android-ci-cache
+        with:
+          profile: build-only
+
+      - name: Validate instrumentation result parser
+        run: python3 -m unittest discover -s scripts -p 'test_android_ci_*.py'
+
+      - name: Build all APKs once
+        working-directory: obywatel-android
+        run: gradle --daemon --max-workers="$OBYWATEL_GRADLE_WORKERS" "-Dorg.gradle.jvmargs=-Xmx${OBYWATEL_GRADLE_HEAP_MB}m -Dfile.encoding=UTF-8" --console=plain --configuration-cache --configuration-cache-problems=fail --profile :app:assembleDebug :app:assembleDebugAndroidTest :pades-android:assembleDebugAndroidTest
+
+      - name: Prepare shared APK transport
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/shared-android-apks"
+          cp obywatel-android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/shared-android-apks/app-debug.apk"
+          cp obywatel-android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$RUNNER_TEMP/shared-android-apks/app-test.apk"
+          cp obywatel-android/pades-android/build/outputs/apk/androidTest/debug/pades-android-debug-androidTest.apk "$RUNNER_TEMP/shared-android-apks/pades-test.apk"
+          cd "$RUNNER_TEMP/shared-android-apks"
+          printf '%s\n' "$GITHUB_SHA" > revision.txt
+          sha256sum app-debug.apk app-test.apk pades-test.apk revision.txt > SHA256SUMS
+          for apk in *.apk; do unzip -tq "$apk"; done
+
+      - name: Upload shared APKs for all emulator jobs
+        id: shared-upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: shared-android-apks
+          path: ${{ runner.temp }}/shared-android-apks/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 2
 
       - name: Run Android unit tests
         working-directory: obywatel-android
-        run: gradle --no-daemon :app:testDebugUnitTest :pades-validator:test :pades-android:testDebugUnitTest
+        run: gradle --daemon --max-workers="$OBYWATEL_GRADLE_WORKERS" "-Dorg.gradle.jvmargs=-Xmx${OBYWATEL_GRADLE_HEAP_MB}m -Dfile.encoding=UTF-8" --console=plain --continue :app:testDebugUnitTest :pades-validator:test :pades-android:testDebugUnitTest
 
-      - name: Enable KVM access for Android emulator
+      - name: Archive all JVM unit test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shared-build-jvm-reports
+          path: |
+            obywatel-android/app/build/test-results/testDebugUnitTest/
+            obywatel-android/pades-validator/build/test-results/test/
+            obywatel-android/pades-android/build/test-results/testDebugUnitTest/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Report compiler cache statistics
+        if: always()
         run: |
-          if [ -e /dev/kvm ]; then
-            sudo chmod 666 /dev/kvm
-            ls -l /dev/kvm
-          else
-            echo "KVM device is unavailable on this runner; emulator will use software acceleration."
-          fi
+          if [ -n "${CCACHE_DIR:-}" ]; then ccache --show-stats | tee -a "$GITHUB_STEP_SUMMARY"; fi
 
-      - name: Run Compose UI tests on Android emulator
+      - name: Save reusable native compilation results on main only
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.compiler-cache.outputs.native-cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/obywatel-ccache
+          key: ${{ steps.compiler-cache.outputs.native-cache-key }}
+
+      - name: Archive Gradle profiles
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shared-apk-build-profiles
+          path: obywatel-android/build/reports/profile/
+          if-no-files-found: warn
+
+  android:
+    name: Android tests and debug APK
+    needs: build
+    # Collect independent emulator evidence even if JVM tests fail after APK upload.
+    # The publisher still requires successful build (including JVM) and both emulators.
+    if: ${{ always() && !cancelled() && needs.build.outputs.apk-ready == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/android-ci-emulator
+        with:
+          api-level: '34'
+      - name: Run full Compose and PAdES suites on shared APKs
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
           target: google_apis
           arch: x86_64
           profile: pixel_2
+          force-avd-creation: false
           emulator-boot-timeout: 600
           disable-linux-hw-accel: false
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-snapshot-save
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot-save
           script: |
-            cd obywatel-android && gradle --no-daemon :app:assembleDebug && timeout --signal=TERM --kill-after=30s 30m gradle --no-daemon --stacktrace :app:connectedDebugAndroidTest :pades-android:connectedDebugAndroidTest || { echo "Android instrumentation failed or timed out; collecting emulator diagnostics."; adb devices -l || true; adb logcat -d -v threadtime | tail -n 500 || true; exit 1; }
-
+            app_status=0; python3 scripts/android_ci_instrumentation.py --target-apk "$RUNNER_TEMP/shared-android-apks/app-debug.apk" --test-apk "$RUNNER_TEMP/shared-android-apks/app-test.apk" --runner pl.gov.obywatel.android.prototype.test/androidx.test.runner.AndroidJUnitRunner --report "$RUNNER_TEMP/instrumentation/app.txt" --timeout 1800 || app_status=$?; pades_status=0; python3 scripts/android_ci_instrumentation.py --test-apk "$RUNNER_TEMP/shared-android-apks/pades-test.apk" --runner pl.gov.obywatel.pades.test/androidx.test.runner.AndroidJUnitRunner --report "$RUNNER_TEMP/instrumentation/pades.txt" --timeout 1800 || pades_status=$?; printf 'Application suite exit: %s; PAdES suite exit: %s\n' "$app_status" "$pades_status"; if [ "$app_status" -ne 0 ] || [ "$pades_status" -ne 0 ]; then adb logcat -d -v threadtime | tail -n 500 || true; exit 1; fi
       - name: Archive Android instrumentation reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: android-instrumentation-reports
-          path: |
-            obywatel-android/app/build/reports/androidTests/connected/debug
-            obywatel-android/app/build/outputs/androidTest-results/connected/debug
-          if-no-files-found: ignore
+          path: ${{ runner.temp }}/instrumentation/
+          if-no-files-found: warn
+      - name: Upload standalone debug APK for pull request
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-debug.apk
+          archive: false
+          path: ${{ runner.temp }}/shared-android-apks/app-debug.apk
+          if-no-files-found: error
 
-      - name: Configure stable Android signing key
-        id: configure-stable-signing
-        if: github.event_name != 'pull_request'
+  native-api26:
+    name: Native LLM smoke (API 26 x86_64)
+    needs: build
+    # Collect independent emulator evidence even if JVM tests fail after APK upload.
+    # The publisher still requires successful build (including JVM) and both emulators.
+    if: ${{ always() && !cancelled() && needs.build.outputs.apk-ready == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/android-ci-emulator
+        with:
+          api-level: '26'
+      - name: Check native boundary on the minimum Android API
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 26
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          force-avd-creation: false
+          emulator-boot-timeout: 600
+          disable-linux-hw-accel: false
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot-save
+          script: |
+            python3 scripts/android_ci_instrumentation.py --target-apk "$RUNNER_TEMP/shared-android-apks/app-debug.apk" --test-apk "$RUNNER_TEMP/shared-android-apks/app-test.apk" --runner pl.gov.obywatel.android.prototype.test/androidx.test.runner.AndroidJUnitRunner --class-filter pl.gov.obywatel.android.ai.assistant.data.LlamaNativeSmokeTest --report "$RUNNER_TEMP/instrumentation/native.txt" --timeout 1200 || { adb logcat -d -v threadtime | tail -n 300 || true; exit 1; }
+      - name: Archive native API 26 reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-llama-api26-reports
+          path: ${{ runner.temp }}/instrumentation/
+          if-no-files-found: warn
+
+  signing-probe:
+    name: Verify APK re-signing with disposable CI key
+    needs: build
+    if: ${{ always() && !cancelled() && needs.build.outputs.apk-ready == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: latest
+          packages: build-tools;36.0.0
+      - uses: actions/download-artifact@v4
+        with:
+          name: shared-android-apks
+          path: ${{ runner.temp }}/shared-android-apks
+      - name: Validate exact revision and artifact integrity
+        run: |
+          cd "$RUNNER_TEMP/shared-android-apks"
+          sha256sum -c SHA256SUMS
+          test "$(cat revision.txt)" = "$GITHUB_SHA"
+      - name: Exercise both signing paths without release secrets
+        run: |
+          set -euo pipefail
+          umask 077
+          probe_dir=$(mktemp -d "$RUNNER_TEMP/signing-probe.XXXXXX")
+          trap 'rm -rf "$probe_dir"' EXIT
+          source_apk="$RUNNER_TEMP/shared-android-apks/app-debug.apk"
+          export ANDROID_KEYSTORE_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$ANDROID_KEYSTORE_PASSWORD"
+          export ANDROID_KEY_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
+          export ANDROID_KEY_ALIAS=ci-disposable-probe
+          keytool -genkeypair -storetype PKCS12 -keystore "$probe_dir/probe.p12" -storepass:env ANDROID_KEYSTORE_PASSWORD -keypass:env ANDROID_KEY_PASSWORD -alias "$ANDROID_KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 2 -dname "CN=Disposable CI signing probe" -noprompt
+          export ANDROID_KEYSTORE_BASE64="$(base64 -w0 "$probe_dir/probe.p12")"
+          echo "::add-mask::$ANDROID_KEYSTORE_BASE64"
+          GITHUB_OUTPUT="$probe_dir/sign-result" bash scripts/android_ci_sign_apk.sh "$source_apk" "$probe_dir/resigned"
+          grep -qx 'configured=true' "$probe_dir/sign-result"
+          export ANDROID_KEYSTORE_BASE64="" ANDROID_KEYSTORE_PASSWORD="" ANDROID_KEY_ALIAS="" ANDROID_KEY_PASSWORD=""
+          GITHUB_OUTPUT="$probe_dir/fallback-result" bash scripts/android_ci_sign_apk.sh "$source_apk" "$probe_dir/copied"
+          grep -qx 'configured=false' "$probe_dir/fallback-result"
+          cmp "$source_apk" "$probe_dir/copied/app-debug.apk"
+          echo "Disposable certificate, payload preservation, alignment and fallback verified." >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: Publish APK after all Android validation
+    needs: [build, android, native-api26, signing-probe]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: latest
+          packages: build-tools;36.0.0
+      - uses: actions/download-artifact@v4
+        with:
+          name: shared-android-apks
+          path: ${{ runner.temp }}/shared-android-apks
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Verify tested revision and artifact integrity
+        run: |
+          cd "$RUNNER_TEMP/shared-android-apks"
+          sha256sum -c SHA256SUMS
+          test "$(cat revision.txt)" = "$GITHUB_SHA"
+      - name: Sign tested payload without Gradle rebuild
+        id: sign
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
-            echo "::warning::Stable signing secrets are not configured; publishing a test-only debug APK signed with the runner debug key. It may not update an installation signed with another key."
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          SIGNING_DIR="$RUNNER_TEMP/android-signing"
-          mkdir -p "$SIGNING_DIR"
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$SIGNING_DIR/upload-key.p12"
-          chmod 600 "$SIGNING_DIR/upload-key.p12"
-          echo "ANDROID_KEYSTORE_FILE=$SIGNING_DIR/upload-key.p12" >> "$GITHUB_ENV"
-          echo "ANDROID_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
-          echo "ANDROID_KEY_ALIAS=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
-          echo "ANDROID_KEY_PASSWORD=$ANDROID_KEY_PASSWORD" >> "$GITHUB_ENV"
-          echo "configured=true" >> "$GITHUB_OUTPUT"
-
-      # The emulator step already assembled and tested the runner-signed APK.
-      # Only rebuild for a different signing key, from clean app outputs.
-      - name: Assemble Android debug APK with stable signing
-        if: steps.configure-stable-signing.outputs.configured == 'true'
-        working-directory: obywatel-android
-        run: gradle --no-daemon --stacktrace :app:clean :app:assembleDebug
-
-      - name: Verify APK exists and ZIP integrity
-        run: |
-          APK=obywatel-android/app/build/outputs/apk/debug/app-debug.apk
-          test -s "$APK"
-          unzip -tq "$APK"
-
-      - name: Upload standalone debug APK
+        run: bash scripts/android_ci_sign_apk.sh "$RUNNER_TEMP/shared-android-apks/app-debug.apk" "$RUNNER_TEMP/tested-android-publish"
+      - name: Upload standalone signed APK
         uses: actions/upload-artifact@v7
         with:
           name: app-debug.apk
           archive: false
-          path: obywatel-android/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ runner.temp }}/tested-android-publish/app-debug.apk
           if-no-files-found: error
-
-      - name: Prepare APK checksum
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: sha256sum obywatel-android/app/build/outputs/apk/debug/app-debug.apk > obywatel-android/app/build/outputs/apk/debug/app-debug.apk.sha256
 
       - name: Move debug-latest tag to the tested commit
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/github-script@v7
         with:
           script: |
+            const main = await github.rest.git.getRef({
+              owner: context.repo.owner, repo: context.repo.repo, ref: 'heads/main'
+            });
+            if (main.data.object.sha !== context.sha) {
+              core.setFailed('Refusing to publish an APK from a superseded main commit.');
+              return;
+            }
             const ref = 'tags/debug-latest';
             try {
               await github.rest.git.getRef({ owner: context.repo.owner, repo: context.repo.repo, ref });
@@ -190,87 +380,11 @@ jobs:
           overwrite_files: true
           body: |
             APK z kompilacji commit ${{ github.sha }}.
-            Tryb podpisu: ${{ steps.configure-stable-signing.outputs.configured == 'true' && 'stabilny klucz wydania' || 'tymczasowy klucz debugowy GitHub Actions' }}.
+            Tryb podpisu: ${{ steps.sign.outputs.configured == 'true' && 'stabilny klucz wydania' || 'tymczasowy klucz debugowy GitHub Actions' }}.
 
-            ${{ steps.configure-stable-signing.outputs.configured != 'true' && 'Ważne: to wydanie testowe. Android może wymagać odinstalowania poprzedniej aplikacji przed instalacją; nie jest to aktualizacja podpisana dotychczasowym kluczem.' || 'Wydanie podpisane skonfigurowanym kluczem aplikacji.' }}
+            ${{ steps.sign.outputs.configured != 'true' && 'Ważne: to wydanie testowe. Android może wymagać odinstalowania poprzedniej aplikacji przed instalacją; nie jest to aktualizacja podpisana dotychczasowym kluczem.' || 'Wydanie podpisane skonfigurowanym kluczem aplikacji.' }}
           files: |
-            obywatel-android/app/build/outputs/apk/debug/app-debug.apk
-            obywatel-android/app/build/outputs/apk/debug/app-debug.apk.sha256
+            ${{ runner.temp }}/tested-android-publish/app-debug.apk
+            ${{ runner.temp }}/tested-android-publish/app-debug.apk.sha256
           fail_on_unmatched_files: true
-
-  native-api26:
-    name: Native LLM smoke (API 26 x86_64)
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          cmdline-tools-version: latest
-          packages: platform-tools platforms;android-37.0 build-tools;36.0.0
-
-      - name: Locate pinned Android native toolchain
-        id: native-toolchain
-        run: |
-          echo "ndk=${ANDROID_HOME:?}/ndk/29.0.13113456" >> "$GITHUB_OUTPUT"
-          echo "cmake=${ANDROID_HOME:?}/cmake/3.31.6" >> "$GITHUB_OUTPUT"
-
-      - name: Cache pinned Android native toolchain
-        uses: actions/cache@v4
-        with:
-          path: |
-            ${{ steps.native-toolchain.outputs.ndk }}
-            ${{ steps.native-toolchain.outputs.cmake }}
-          key: android-native-${{ runner.os }}-${{ runner.arch }}-ndk29.0.13113456-cmake3.31.6-v1
-
-      - name: Install pinned Android native toolchain
-        run: sdkmanager "ndk;29.0.13113456" "cmake;3.31.6"
-
-
-      - name: Set up Gradle 9.3.1
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "9.3.1"
-
-      - name: Enable KVM access for Android emulator
-        run: |
-          if [ -e /dev/kvm ]; then
-            sudo chmod 666 /dev/kvm
-          fi
-
-      - name: Check native boundary on the minimum Android API
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 26
-          target: google_apis
-          arch: x86_64
-          profile: pixel_2
-          emulator-boot-timeout: 600
-          disable-linux-hw-accel: false
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-snapshot-save
-          script: |
-            cd obywatel-android && timeout --signal=TERM --kill-after=30s 20m gradle --no-daemon --stacktrace :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=pl.gov.obywatel.android.ai.assistant.data.LlamaNativeSmokeTest || { echo "Native API 26 smoke test failed or timed out."; adb devices -l || true; adb logcat -d -v threadtime | tail -n 300 || true; exit 1; }
-
-      - name: Archive native API 26 reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: native-llama-api26-reports
-          path: |
-            obywatel-android/app/build/reports/androidTests/connected/debug
-            obywatel-android/app/build/outputs/androidTest-results/connected/debug
-          if-no-files-found: warn
-
-# Validation rerun: 2026-11-12 — run emulator UI tests on current integrated main.
-# Main validation refresh: 2026-11-13 — execute post-merge GUI checks.
 

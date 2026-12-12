@@ -8,26 +8,26 @@ package pl.gov.obywatel.android
  * evidence of issuer authentication.
  */
 internal enum class DocumentOrigin(val label: String) {
-    LOCAL_PRIVATE("Dokument obywatelski"),
-    LOCAL_ORGANISATIONAL("Dokument organizacyjny"),
-    IMPORTED_UNVERIFIED("Plik importowany — pochodzenie niezweryfikowane"),
+    LOCAL_PRIVATE("Dokument obywatelski — oświadczenie własne"),
+    LOCAL_ORGANISATIONAL("Oświadczenie organizacyjne"),
+    IMPORTED_UNVERIFIED("Dokument ze źródła zewnętrznego"),
     UNKNOWN("Pochodzenie nieustalone")
 }
 
 internal object DocumentProvenance {
     const val LOCAL_PREVIEW_NOTICE =
-        "Dokument obywatelski"
+        "Dokument obywatelski — oświadczenie własne lub organizacyjne. Nie zastępuje potwierdzenia tożsamości ani uprawnień przez właściwy organ."
     const val IMPORT_NOTICE =
-        "Plik importowany z źródeł zewnętrznych"
+        "Dokument ze źródła zewnętrznego — import pliku nie potwierdza wystawcy."
 
-    const val LOCAL_PDF_NOTICE = "Dokument wydany na podstawie Art. 75 § 2 k.p.a."
-    const val LOCAL_QR_NOTICE = "Kod QR jest identyfikatorem obywatelskim"
+    const val LOCAL_PDF_NOTICE = "Dokument obywatelski — oświadczenie. Nie jest dokumentem wydanym przez organ. Art. 75 § 2 k.p.a. stosuje się na warunkach ustawowych."
+    const val LOCAL_QR_NOTICE = "Kod QR identyfikuje zapis w aplikacji; nie uwierzytelnia wystawcy."
 
     // Local records and calendar checks never authenticate an issuer.
     fun localValidityLabel(validity: Boolean?): String = when (validity) {
-        true -> "Status: aktywny"
-        false -> "Status: nieważny"
-        null -> "Status: nieustalony"
+        true -> "Status oświadczenia (lokalny): aktywny"
+        false -> "Status oświadczenia (lokalny): nieważny"
+        null -> "Status oświadczenia (lokalny): nieustalony"
     }
 
     fun notice(origin: DocumentOrigin): String = when (origin) {

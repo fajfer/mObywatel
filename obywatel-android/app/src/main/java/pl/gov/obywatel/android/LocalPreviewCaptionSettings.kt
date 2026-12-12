@@ -13,7 +13,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
-internal const val DEFAULT_PREVIEW_TOP_CAPTION = "WZÓR • Podgląd lokalny — nie potwierdza autentyczności"
+internal const val DEFAULT_PREVIEW_TOP_CAPTION = "WZÓR • Podgląd oświadczenia — treść podana przez oświadczającego, nie przez organ"
 internal const val DEFAULT_PREVIEW_BOTTOM_CAPTION = DocumentProvenance.LOCAL_PREVIEW_NOTICE
 internal const val MAX_PREVIEW_CAPTION_LENGTH = 160
 
@@ -36,8 +36,8 @@ internal fun supplementalPreviewCaption(value: String, default: String): String?
 /** Upgrade only the old exact placeholder defaults, never a custom caption. */
 internal fun upgradePreviewCaption(value: String?, top: Boolean): String {
     val default = if (top) DEFAULT_PREVIEW_TOP_CAPTION else DEFAULT_PREVIEW_BOTTOM_CAPTION
-    val legacy = if (top) "WZÓR*" else "Dokument nieurzędowy*"
-    return if (value == null || value == legacy) default else cleanPreviewCaption(value)
+    val legacy = if (top) setOf("WZÓR*", "WZÓR • Podgląd lokalny — nie potwierdza autentyczności") else setOf("Dokument nieurzędowy*", "Dokument obywatelski*", "Dokument obywatelski", "Dokument nieurzędowy — nie potwierdza tożsamości ani uprawnień.")
+    return if (value == null || value in legacy) default else cleanPreviewCaption(value)
 }
 
 internal object LocalPreviewCaptionPreferences {
@@ -82,7 +82,7 @@ internal fun LocalPreviewCaptionsEditor() {
     var captions by remember(p) { mutableStateOf(LocalPreviewCaptionPreferences.read(p)) }
     var saved by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Domyślne napisy można przywrócić. Własne adnotacje są dodatkowymi napisami i nie zastępują stałego oznaczenia dokumentu nieurzędowego.",
+        Text("Domyślne napisy można przywrócić. Własne adnotacje są dodatkowymi napisami i nie zastępują stałego oznaczenia oświadczenia i informacji o jego pochodzeniu.",
             style = MaterialTheme.typography.bodySmall)
         OutlinedTextField(captions.top, { captions = captions.copy(top = cleanPreviewCaption(it)); saved = false },
             label = { Text("Tekst nad legitymacją") }, minLines = 2, maxLines = 4,

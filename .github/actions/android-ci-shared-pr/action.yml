@@ -1,0 +1,76 @@
+# SPDX-FileCopyrightText: 2026 mObywatel-2.0 contributors
+# SPDX-License-Identifier: EUPL-1.2
+name: Reuse same-revision Android build
+description: Reuse only a matching revision artifact for validation and standalone build output
+outputs:
+  ready:
+    description: Shared APK set was downloaded and verified
+    value: ${{ steps.verify.outputs.ready }}
+runs:
+  using: composite
+  steps:
+    - name: Locate matching shared build for this event
+      id: locate
+      if: (github.event_name == 'pull_request' && github.base_ref == 'main') || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+      continue-on-error: true
+      uses: actions/github-script@v7
+      with:
+        script: |
+          const pr = context.payload.pull_request;
+          const repo = context.repo;
+          const isPR = context.eventName === 'pull_request';
+          const expectedHead = isPR ? pr.head.sha : context.sha;
+          const expectedRepo = isPR ? pr.head.repo.full_name : `${repo.owner}/${repo.repo}`;
+          for (let attempt = 0; attempt < 40; attempt++) {
+            const response = await github.rest.actions.listWorkflowRuns({
+              ...repo, workflow_id: 'android-gui.yml', event: context.eventName,
+              head_sha: expectedHead, per_page: 20
+            });
+            const candidates = response.data.workflow_runs.filter(run =>
+              run.event === context.eventName &&
+              run.head_sha === expectedHead &&
+              run.head_repository?.full_name === expectedRepo &&
+              (isPR ? (run.pull_requests || []).some(link => link.number === pr.number) : run.head_branch === 'main') &&
+              !['cancelled', 'skipped', 'stale'].includes(run.conclusion)
+            );
+            for (const run of candidates) {
+              const artifacts = await github.rest.actions.listWorkflowRunArtifacts({
+                ...repo, run_id: run.id, per_page: 100
+              });
+              if (artifacts.data.artifacts.some(a => a.name === 'shared-android-apks' && !a.expired)) {
+                core.setOutput('run-id', String(run.id));
+                return;
+              }
+            }
+            if (candidates.length === 0 && attempt >= 3) break;
+            if (candidates.length > 0 && candidates.every(run => run.status === 'completed')) break;
+            if (attempt < 39) await new Promise(resolve => setTimeout(resolve, 15000));
+          }
+          core.info('No matching artifact available; use the existing independent Gradle test path.');
+    - name: Download candidate APK set
+      id: download
+      if: steps.locate.outputs.run-id != ''
+      continue-on-error: true
+      uses: actions/download-artifact@v4
+      with:
+        name: shared-android-apks
+        run-id: ${{ steps.locate.outputs.run-id }}
+        github-token: ${{ github.token }}
+        path: ${{ runner.temp }}/focused-shared-apks
+    - name: Verify exact revision and checksums before reuse
+      id: verify
+      shell: bash
+      run: |
+        set -euo pipefail
+        if [ "${{ steps.download.outcome }}" = "success" ] && (
+          cd "$RUNNER_TEMP/focused-shared-apks" &&
+          test "$(cat revision.txt)" = "$GITHUB_SHA" &&
+          test -s app-debug.apk && test -s app-test.apk &&
+          sha256sum -c SHA256SUMS
+        ); then
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+          echo "CI uses a shared APK for the exact current revision." >> "$GITHUB_STEP_SUMMARY"
+        else
+          echo "ready=false" >> "$GITHUB_OUTPUT"
+          echo "CI uses independent Gradle assembly." >> "$GITHUB_STEP_SUMMARY"
+        fi
