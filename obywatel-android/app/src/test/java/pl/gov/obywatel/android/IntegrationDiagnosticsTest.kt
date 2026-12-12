@@ -28,6 +28,8 @@ class IntegrationDiagnosticsTest {
         val events = log.state.value.events
         assertEquals(listOf(DiagnosticOutcome.START, DiagnosticOutcome.ERROR), events.map { it.outcome })
         assertEquals(401, events.last().httpStatus)
+        assertNotNull(events.first().operationId)
+        assertEquals(events.first().operationId, events.last().operationId)
         assertFalse(log.report().contains("synthetic-secret"))
     }
 
@@ -67,8 +69,31 @@ class IntegrationDiagnosticsTest {
             val events = log.state.value.events
             assertEquals(listOf(DiagnosticOutcome.START, DiagnosticOutcome.ERROR), events.map { it.outcome })
             assertEquals(category, events.last().error)
+            assertNotNull(events.first().operationId)
+            assertEquals(events.first().operationId, events.last().operationId)
             assertNull(events.last().httpStatus)
             assertFalse(log.report().contains("fixture-secret"))
+        }
+    }
+
+    @Test fun independentCallsHaveDistinctOperationIds() {
+        val log = DiagnosticBuffer()
+        log.setLevel(DiagnosticLevel.VERBOSE)
+        val client = OkHttpClient.Builder()
+            .addInterceptor(IntegrationDiagnosticInterceptor(DiagnosticComponent.CARDDAV, log))
+            .addInterceptor { chain ->
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                    .code(200).message("OK").body("fixture".toResponseBody()).build()
+            }.build()
+        repeat(2) {
+            client.newCall(Request.Builder().url("https://example.invalid/").build()).execute().close()
+        }
+        val groups = log.state.value.events.groupBy { it.operationId }
+        assertEquals(2, groups.size)
+        assertFalse(groups.containsKey(null))
+        groups.values.forEach { events ->
+            assertEquals(listOf(DiagnosticOutcome.START, DiagnosticOutcome.OK), events.map { it.outcome })
+            assertEquals(200, events.last().httpStatus)
         }
     }
 
