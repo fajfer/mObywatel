@@ -29,7 +29,7 @@ internal fun AppDiagnosticsPanel() {
     Column(Modifier.fillMaxWidth().padding(16.dp).testTag("app-diagnostics-panel"),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Rejestr diagnostyczny", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text("Rejestr lokalny bieżącej sesji. Maksymalnie 300 zdarzeń w rejestrze i osobno do 1000 DEBUG/ERROR w powiadomieniach; restart procesu usuwa historię. Bez haseł, tokenów, adresów, nazw serwerów, treści wiadomości i rozmów AI. Wybierz poziom i wykonaj operację w wybranym module.",
+        Text("Rejestr lokalny bieżącej sesji. Maksymalnie 300 zdarzeń w rejestrze i osobno do ${state.notificationCapacity} DEBUG/ERROR w powiadomieniach; restart procesu usuwa historię. Bez haseł, tokenów, adresów, nazw serwerów, treści wiadomości i rozmów AI. Wybierz poziom i wykonaj operację w wybranym module.",
             style = MaterialTheme.typography.bodySmall)
         DiagnosticLevel.entries.forEach { level ->
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -44,6 +44,11 @@ internal fun AppDiagnosticsPanel() {
             }
         }
         Text("DEBUG i VERBOSE są zapamiętywane po ponownym uruchomieniu. W obu trybach powiadomienia aplikacji automatycznie pokazują komunikaty DEBUG i ERROR wszystkich modułów. OFF i ERROR nie włączają tej dodatkowej sekcji.", style = MaterialTheme.typography.bodySmall)
+        DiagnosticFilterMenu("Pojemność powiadomień", state.notificationCapacity, developerNotificationCapacityChoices,
+            { "$it zdarzeń" }, "diagnostics-notification-capacity") { value ->
+            if (value != null) log.setNotificationCapacity(value)
+        }
+        Text("Zmniejszenie pojemności usuwa najstarsze komunikaty. Nie wpływa na zwykłą skrzynkę.", style = MaterialTheme.typography.bodySmall)
         Text("CHATGPT: uruchomienie aplikacji, przekazanie do Androida i lokalna walidacja odpowiedzi. Wynik OK nie potwierdza sesji ani zdalnego wykonania.", style = MaterialTheme.typography.bodySmall)
         ServiceConnectivityDiagnosticsPanel()
         Text("HTTPS: DNS / TCP / TLS / żądanie / odpowiedź. Numer operation łączy zdarzenia jednego wywołania HTTPS lub początek i wynik obserwowanego etapu. OK transportu nie potwierdza logowania ani poprawności danych.", style = MaterialTheme.typography.bodySmall)

@@ -153,6 +153,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.LaunchedEffect
@@ -2441,7 +2442,11 @@ private fun MoreMenuScreen(
         Text("Więcej", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Text("Informacje, bezpieczeństwo i ustawienia", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         ProfileActionCard("Historia działań", "Lista czynności w aplikacji", Icons.Filled.CalendarMonth, onOpenHistory)
-        ProfileActionCard("Powiadomienia", "Ustawienia, historia i przypomnienia", Icons.Filled.NotificationsNone, onOpenNotifications)
+        val diagnosticState by AppDiagnostics.log.state.collectAsState()
+        val diagnosticCount = unreadDiagnosticCount(diagnosticState)
+        ProfileActionCard("Powiadomienia",
+            if (diagnosticCount > 0) "Ustawienia, historia i przypomnienia · nowe DEBUG/ERROR: $diagnosticCount"
+            else "Ustawienia, historia i przypomnienia", Icons.Filled.NotificationsNone, onOpenNotifications)
         ProfileActionCard("Ustawienia", "Dane, wygląd i preferencje", Icons.Filled.Settings, onOpenSettings)
         ProfileActionCard("Informacje prawne", "Podstawy prawne, prawa obywatelskie i zasady działania aplikacji", Icons.Filled.Description, onOpenLegalInformation)
         ProfileActionCard("Pomoc i informacje", "Instrukcje korzystania z aplikacji", Icons.Filled.Info, onOpenHelp)

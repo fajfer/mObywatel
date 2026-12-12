@@ -16,16 +16,29 @@ import kotlinx.coroutines.launch
 internal fun diagnosticLevelFromStored(value: String?): DiagnosticLevel =
     DiagnosticLevel.entries.firstOrNull { it.name == value } ?: DiagnosticLevel.ERROR
 
-/** Stores only the recording preference, never diagnostic events or secrets. */
+internal val developerNotificationCapacityChoices = listOf(300, 1000, 2000)
+internal fun notificationCapacityFromStored(value: Int?): Int =
+    value?.takeIf { it in developerNotificationCapacityChoices } ?: 1000
+
+/** Stores only recording and capacity preferences, never diagnostic events or secrets. */
 internal object DiagnosticLevelPreferences {
     private const val PREFS = "diagnostic_level_preferences"
     private const val LEVEL = "recording_level"
+    private const val CAPACITY = "notification_capacity"
 
     fun preferences(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun read(prefs: SharedPreferences): DiagnosticLevel =
         diagnosticLevelFromStored(runCatching { prefs.getString(LEVEL, null) }.getOrNull())
+
+    fun readCapacity(prefs: SharedPreferences): Int =
+        notificationCapacityFromStored(runCatching { prefs.getInt(CAPACITY, 1000) }.getOrNull())
+
+    fun saveCapacity(prefs: SharedPreferences, value: Int) {
+        require(value in developerNotificationCapacityChoices)
+        prefs.edit().putInt(CAPACITY, value).apply()
+    }
 
     fun save(prefs: SharedPreferences, level: DiagnosticLevel) {
         prefs.edit().putString(LEVEL, level.name).apply()
@@ -45,7 +58,18 @@ class LocalDiagnosticsApplication : Application() {
         if (process != packageName) return
         val prefs = DiagnosticLevelPreferences.preferences(this)
         val restored = DiagnosticLevelPreferences.read(prefs)
+        val restoredCapacity = DiagnosticLevelPreferences.readCapacity(prefs)
+        AppDiagnostics.log.setNotificationCapacity(restoredCapacity)
         AppDiagnostics.log.setLevel(restored)
+        diagnosticScope.launch {
+            var persisted = restoredCapacity
+            AppDiagnostics.log.state.map { it.notificationCapacity }.distinctUntilChanged().collect { value ->
+                if (value != persisted && value in developerNotificationCapacityChoices) {
+                    DiagnosticLevelPreferences.saveCapacity(prefs, value)
+                    persisted = value
+                }
+            }
+        }
         diagnosticScope.launch {
             var persisted = restored
             AppDiagnostics.log.state.map { it.level }.distinctUntilChanged().collect { level ->
