@@ -22,6 +22,7 @@ internal fun AppDiagnosticsPanel() {
     var eventLevel by remember { mutableStateOf<DiagnosticLevel?>(null) }
     var outcome by remember { mutableStateOf<DiagnosticOutcome?>(null) }
     var stage by remember { mutableStateOf<DiagnosticStage?>(null) }
+    var showSummary by remember { mutableStateOf(false) }
     val filtered = remember(state.events, component, eventLevel, outcome, stage) {
         filterDiagnosticEvents(state.events, component, eventLevel, outcome, stage)
     }
@@ -62,6 +63,23 @@ internal fun AppDiagnosticsPanel() {
         DiagnosticFilterMenu("Etap operacji", stage,
             DiagnosticStage.entries.toList(), { it.name }, "diagnostics-stage-filter") { stage = it }
         Text("Zdarzenia: ${filtered.size} / ${state.events.size}")
+        OutlinedButton(onClick = { showSummary = !showSummary },
+            modifier = Modifier.fillMaxWidth().testTag("diagnostics-summary-toggle")) {
+            Text(if (showSummary) "Ukryj podsumowanie modułów" else "Podsumowanie modułów")
+        }
+        if (showSummary) {
+            val summaries = remember(filtered) { summarizeDiagnosticEvents(filtered) }
+            Text("Statystyki widocznych zdarzeń, nie liczba żądań ani ocena sprawności. Poziom logowania, filtry i limit bufora wpływają na wynik. Czasy etapów mogą się nakładać.",
+                style = MaterialTheme.typography.bodySmall)
+            summaries.forEach { item ->
+                Text("${item.component.name}: OK ${item.successes} · ERROR ${item.errors} · CANCELLED ${item.cancelled} · START ${item.starts}",
+                    style = MaterialTheme.typography.bodySmall)
+                if (item.measuredEvents > 0) Text(
+                    "Pomiary: ${item.measuredEvents} · mediana ${item.medianMillis} ms · maksimum ${item.maxMillis} ms",
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            if (summaries.isEmpty()) Text("Brak danych do podsumowania.", style = MaterialTheme.typography.bodySmall)
+        }
         OutlinedButton(modifier = Modifier.fillMaxWidth(), enabled = state.events.isNotEmpty(), onClick = {
             clipboard.setText(AnnotatedString(log.report()))
         }) { Text("Kopiuj cały raport") }
