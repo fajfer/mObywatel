@@ -30,5 +30,8 @@ class CleanLineNumbersHelpTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(set(root.iterdir()), {script, sample})
             self.assertIn("usage:", result.stdout.lower())
+
+            help_text = " ".join(result.stdout.split())
+            self.assertIn("the script's directory, not the current working directory", help_text)
             self.assertNotIn("Summary:", result.stdout)
             self.assertEqual(sample.read_bytes(), original)
