@@ -35,6 +35,10 @@ def _safe_relative_path(filename: str) -> Path:
 
 def organize_files(source_dir: str = ".", output_dir: str = "organized") -> dict:
     """Copy source files into output_dir, rejecting traversal and collisions."""
+    if source_dir == "":
+        raise ValueError("Source directory must not be empty.")
+    if output_dir == "":
+        raise ValueError("Output directory must not be empty.")
     source_path = Path(source_dir).resolve()
     output_path = Path(output_dir).resolve()
 
