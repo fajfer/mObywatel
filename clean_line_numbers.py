@@ -197,8 +197,8 @@ def main() -> int:
 
     processed = cleaned = errors = 0
     for root, dirs, files in os.walk(repo_path, followlinks=False):
-        dirs[:] = [name for name in dirs if name not in SKIP_DIRS]
-        for name in files:
+        dirs[:] = sorted(name for name in dirs if name not in SKIP_DIRS)
+        for name in sorted(files):
             path = Path(root) / name
             if name == Path(__file__).name or not is_text_file(path):
                 continue

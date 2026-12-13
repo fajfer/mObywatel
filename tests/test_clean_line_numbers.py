@@ -2,12 +2,15 @@
 # SPDX-FileCopyrightText: 2026
 """Regression tests for conservative line-number cleanup."""
 
+import sys
 import tempfile
+from contextlib import redirect_stdout
+from io import StringIO
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from clean_line_numbers import has_line_numbers, is_text_file, process_file, remove_line_numbers
+from clean_line_numbers import main, has_line_numbers, is_text_file, process_file, remove_line_numbers
 
 
 def numbered(*lines):
@@ -167,6 +170,42 @@ class CleanLineNumbersTests(unittest.TestCase):
             self.assertFalse(changed)
             self.assertIn("Backup already exists", message)
             self.assertEqual(backup.read_text(encoding="utf-8"), "existing backup")
+
+    def test_preview_reports_candidates_in_stable_path_order(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            listing = numbered("a", "b", "c", "d", "e")
+            fixtures = ["z.txt", "a.txt", "z-sub/input.txt", "a-sub/input.txt"]
+            for name in fixtures:
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(listing, encoding="utf-8")
+
+            def unsorted_walk(start, followlinks):
+                self.assertEqual(start, root)
+                self.assertFalse(followlinks)
+                folders = ["z-sub", "a-sub"]
+                yield root, folders, ["z.txt", "a.txt"]
+                for folder in folders:
+                    yield root / folder, [], ["input.txt"]
+
+            report = StringIO()
+            with (
+                patch("clean_line_numbers.__file__", str(root / "clean_line_numbers.py")),
+                patch.object(sys, "argv", ["clean_line_numbers.py"]),
+                patch("clean_line_numbers.os.walk", unsorted_walk),
+                redirect_stdout(report),
+            ):
+                self.assertEqual(main(), 0)
+
+            candidates = [
+                line.split(": ", 1)[0].replace("\\", "/")
+                for line in report.getvalue().splitlines()
+                if ": Would clean" in line
+            ]
+            self.assertEqual(candidates, ["a.txt", "z.txt", "a-sub/input.txt", "z-sub/input.txt"])
+            for name in fixtures:
+                self.assertEqual((root / name).read_text(encoding="utf-8"), listing)
 
     def test_failed_replace_preserves_original_and_backup_without_temp_file(self):
         with tempfile.TemporaryDirectory() as directory:
