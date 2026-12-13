@@ -29,7 +29,8 @@ internal fun MailContactsScreen(account: MailAccountConfig, onBack: () -> Unit,
     onCompose: (String) -> Unit, onHistory: (String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var contacts by remember { mutableStateOf<List<MailContact>>(emptyList()) }
+    var contacts by remember(account) { mutableStateOf<List<MailContact>>(emptyList()) }
+    var snapshot by remember(account) { mutableStateOf(MailContactSnapshot.LOADING) }
     var query by remember { mutableStateOf("") }
     var selectedGroup by remember(account) { mutableStateOf<String?>(null) }
     var groupMenu by remember { mutableStateOf(false) }
@@ -59,6 +60,7 @@ internal fun MailContactsScreen(account: MailAccountConfig, onBack: () -> Unit,
         scope.launch {
             try {
                 contacts = withContext(Dispatchers.IO) { action(); MailContactStore.load(context, account) }
+                snapshot = MailContactSnapshot.READY
                 status = "Zapisano książkę adresową."
                 onSuccess?.invoke()
             } catch (cancelled: CancellationException) { throw cancelled }
@@ -73,10 +75,15 @@ internal fun MailContactsScreen(account: MailAccountConfig, onBack: () -> Unit,
 
     LaunchedEffect(account) {
         busy = true
-        try { contacts = withContext(Dispatchers.IO) { MailContactStore.load(context, account) } }
-        catch (cancelled: CancellationException) { throw cancelled }
-        catch (_: Exception) { status = "Nie można odczytać książki adresowej." }
-        finally { busy = false }
+        snapshot = MailContactSnapshot.LOADING
+        try {
+            contacts = withContext(Dispatchers.IO) { MailContactStore.load(context, account) }
+            snapshot = MailContactSnapshot.READY
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) {
+            snapshot = MailContactSnapshot.FAILED
+            status = "Nie można odczytać książki adresowej."
+        } finally { busy = false }
     }
 
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -223,14 +230,16 @@ internal fun MailContactsScreen(account: MailAccountConfig, onBack: () -> Unit,
             TextButton(onClick = { conflictCopies = conflictCopies.filterNot { it.id == copy.id } },
                 enabled = !busy) { Text("Odrzuć tę kopię") }
         }
-        MailContactFilterSummary(filteredContacts.size, contacts.size, query.isNotEmpty() || activeGroup != null) {
-            query = ""
-            selectedGroup = null
-            groupMenu = false
+        if (snapshot == MailContactSnapshot.READY) {
+            MailContactFilterSummary(filteredContacts.size, contacts.size, query.isNotEmpty() || activeGroup != null) {
+                query = ""
+                selectedGroup = null
+                groupMenu = false
+            }
         }
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (filteredContacts.isEmpty()) item { Text("Brak kontaktów pasujących do filtra.") }
-            items(filteredContacts, key = { it.id }) { contact ->
+            item { MailContactListFeedback(snapshot, contacts.size, filteredContacts.size) }
+            items(if (snapshot == MailContactSnapshot.READY) filteredContacts else emptyList(), key = { it.id }) { contact ->
                 Card(onClick = { selected = contact }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
                         Text(contact.name, style = MaterialTheme.typography.titleMedium)
@@ -369,5 +378,24 @@ internal fun MailContactFilterSummary(matching: Int, total: Int, hasFilters: Boo
     Column(Modifier.fillMaxWidth()) {
         Text("${matching} z ${total} kontaktów", style = MaterialTheme.typography.labelMedium)
         if (hasFilters) TextButton(onClick = onClear) { Text("Wyczyść filtry") }
+    }
+}
+
+
+internal enum class MailContactSnapshot { LOADING, FAILED, READY }
+
+/** Distinguish an unavailable snapshot from an empty book or a filtered result. */
+@Composable
+internal fun MailContactListFeedback(snapshot: MailContactSnapshot, total: Int, matching: Int) {
+    val message = when {
+        snapshot == MailContactSnapshot.LOADING -> "Wczytywanie książki adresowej…"
+        snapshot == MailContactSnapshot.FAILED -> "Brak potwierdzonej listy kontaktów."
+        total == 0 -> "Książka adresowa jest pusta."
+        matching == 0 -> "Brak kontaktów pasujących do filtra."
+        else -> null
+    }
+    message?.let {
+        Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.bodySmall)
     }
 }
