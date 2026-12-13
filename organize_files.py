@@ -91,6 +91,12 @@ def organize_files(source_dir: str = ".", output_dir: str = "organized") -> dict
                 f". Source file: {source_file.name!r}."
                 f" Files fully copied before failure: {processed}."
             ) from exc
+        except OSError as exc:
+            raise OSError(
+                f"Could not prepare destination directory {target_path.parent}"
+                f" for source file {source_file.name!r}: {exc}."
+                f" Files fully copied before failure: {processed}."
+            ) from exc
         if target_path.exists() or target_path.is_symlink():
             raise FileExistsError(
                 f"Refusing to overwrite existing file: {target_path}"
