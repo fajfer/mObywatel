@@ -39,12 +39,19 @@ internal fun PreviewMotionControls(
     readAvailable: Boolean = true,
     resumed: Boolean = true
 ) {
-    var showMotionHelp by remember(motionAllowed) { mutableStateOf(false) }
-    if (!motionAllowed && showMotionHelp) {
+    val unavailable = !resumed || !readAvailable || !motionAllowed
+    var showMotionHelp by remember(resumed, readAvailable, motionAllowed) { mutableStateOf(false) }
+    if (unavailable && showMotionHelp) {
         AlertDialog(
             onDismissRequest = { showMotionHelp = false },
             title = { Text("Ograniczenia animacji") },
-            text = { Text("Sprawdź w ustawieniach Androida dostępność oraz opcję usuwania animacji. Jeżeli korzystasz z opcji programistycznych, sprawdź skalę czasu trwania animatora. Nazwy ustawień mogą się różnić w zależności od urządzenia. Jeśli ruch jest dozwolony, a przycisk nadal nie działa, wróć do ekranu po ponownym uruchomieniu aplikacji. Ustawienia ograniczenia ruchu nie są zmieniane automatycznie.") },
+            text = {
+                Text(when {
+                    !resumed -> "Podgląd nie jest aktywny. W tym stanie animacja pozostaje wyłączona."
+                    !readAvailable -> "Nie potwierdzono ustawień ruchu. Aplikacja ponawia odczyt automatycznie."
+                    else -> "Android ogranicza ruch zgodnie z ustawieniami dostępności. Aplikacja respektuje to ograniczenie."
+                })
+            },
             confirmButton = {
                 TextButton(onClick = { showMotionHelp = false }) { Text("Zamknij") }
             }
@@ -75,7 +82,7 @@ internal fun PreviewMotionControls(
                 fontWeight = FontWeight.SemiBold
             )
         }
-        if (!resumed || !readAvailable || !motionAllowed) {
+        if (unavailable) {
             Text(
                 when {
                     !resumed -> "Oczekiwanie na aktywny podgląd."
