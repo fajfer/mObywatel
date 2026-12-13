@@ -8,9 +8,11 @@ SPDX-License-Identifier: CC0-1.0
 Otwórz [samodzielne demo Pomocy](fixtures/neutral-help-accordion.html).
 Nie potrzebujesz konta, danych użytkownika ani aplikacji. Wybierz próbę
 odpowiadającą objawowi; nie trzeba wykonywać wszystkich naraz.
+Jeśli nie wiesz, od czego zacząć, wybierz pierwszy wiersz.
 
 | Co sprawdzasz | Próba |
 | --- | --- |
+| Krótka kontrola przed dokładniejszym sprawdzeniem | [Karta szybkiego odbioru](neutral-help-accessibility-smoke-checklist.md). |
 | Trafienie do właściwego miejsca po wybraniu odsyłacza | [Otwarcie z fragmentem adresu](neutral-help-direct-link-acceptance.md) i [rozróżnienie celu od fokusu](neutral-help-target-versus-focus-acceptance.md). |
 | Otwieranie tematów klawiaturą | [Grupowanie tematów](neutral-help-disclosure-compatibility.md) oraz [nawigacja bez stylów autora](neutral-help-no-author-styles-acceptance.md). |
 | Odczyt struktury i treści | [Nagłówki w czytniku ekranu](neutral-help-screen-reader-headings-acceptance.md) oraz [czytanie zwiniętych tematów](neutral-help-reading-collapsed-content-acceptance.md). |
@@ -23,6 +25,9 @@ odpowiadającą objawowi; nie trzeba wykonywać wszystkich naraz.
 | Zmiana czcionki lub odstępów, bez zmiany szerokości | [Większa domyślna czcionka](neutral-help-default-font-size-acceptance.md) i [większe odstępy tekstu](neutral-help-text-spacing-acceptance.md). |
 | Rozróżnienie otwartego tematu, wskazania myszą i fokusu klawiatury | [Trzy odrębne wskazania](neutral-help-hover-versus-focus-acceptance.md). |
 | Trudność z widocznością fokusu po zmianie ustawień kolorów | [Wymuszone kolory](neutral-help-system-colors-acceptance.md), [preferowany większy kontrast](neutral-help-preferred-contrast-acceptance.md) oraz [zmiana motywu podczas pracy](neutral-help-live-color-scheme-acceptance.md). |
+| Cofanie fokusu bez aktywowania tematów | [Nawigacja Shift+Tab](neutral-help-reverse-focus-acceptance.md). |
+| Powrót z innej strony, nie między fragmentami jednej strony | [Wstecz z innego pliku](neutral-help-return-from-other-page-acceptance.md). |
+| Sprawdzenie ruchu przy przechodzeniu do nagłówka i rozwijaniu tematu | [Nawigacja przy ograniczeniu ruchu](neutral-help-reduced-motion-acceptance.md). |
 
 Zapisz wersję przeglądarki, rodzaj wejścia (klawiatura, dotyk lub czytnik),
 stan tematów przed i po próbie oraz miejsce fokusu. Przesunięcie strony
