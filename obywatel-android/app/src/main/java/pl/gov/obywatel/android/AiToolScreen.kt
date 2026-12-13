@@ -17,6 +17,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import pl.gov.obywatel.android.ai.speech.dictation.LocalDictationPanel
 import pl.gov.obywatel.android.ai.tts.domain.TtsReadingPlanner
+import pl.gov.obywatel.android.ai.tts.domain.READING_INPUT_LIMIT_UTF16
+import pl.gov.obywatel.android.ai.tts.domain.limitReadingInput
 import pl.gov.obywatel.android.ai.tts.domain.TtsReadingPlan
 import pl.gov.obywatel.android.ai.tts.domain.TtsProsodyProfile
 
@@ -91,6 +93,7 @@ private fun readingProfileLabel(profile: TtsProsodyProfile?): String = when (pro
 @Composable
 internal fun AiReadingPlanPreview(onStatus: (String) -> Unit) {
     var source by remember { mutableStateOf("") }
+    var inputTruncated by remember { mutableStateOf(false) }
     var profile by remember { mutableStateOf<TtsProsodyProfile?>(null) }
     var plan by remember { mutableStateOf<TtsReadingPlan?>(null) }
     var expanded by remember { mutableStateOf(false) }
@@ -102,8 +105,18 @@ internal fun AiReadingPlanPreview(onStatus: (String) -> Unit) {
 
     Text("Działa lokalne przygotowanie tekstu. Odtwarzanie głosu i silnik TTS nie są jeszcze podłączone.",
         style = MaterialTheme.typography.bodySmall)
-    OutlinedTextField(source, { source = it.take(10000); clearPreview() },
-        label = { Text("Tekst do przeczytania") }, modifier = Modifier.fillMaxWidth(), minLines = 4)
+    OutlinedTextField(source, {
+        val bounded = limitReadingInput(it)
+        source = bounded.text
+        inputTruncated = bounded.truncated
+        clearPreview()
+    }, label = { Text("Tekst do przeczytania") },
+        supportingText = {
+            Text(if (inputTruncated)
+                "Tekst skrócono do limitu: ${source.length} / ${READING_INPUT_LIMIT_UTF16} jednostek UTF-16. Wklej pozostałą część osobno."
+            else "${source.length} / ${READING_INPUT_LIMIT_UTF16} jednostek UTF-16")
+        },
+        modifier = Modifier.fillMaxWidth(), minLines = 4)
     Box {
         OutlinedButton(onClick = { expanded = true }) { Text("Profil: ${readingProfileLabel(profile)}") }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
