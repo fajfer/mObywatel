@@ -4,6 +4,7 @@ package pl.gov.obywatel.android.ai.speech.dictation
 
 import android.speech.SpeechRecognizer
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
@@ -19,6 +20,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.flow
@@ -153,6 +155,32 @@ class DictationDraftEditorTest {
         compose.onNodeWithText("Nieaktualny błąd").assertDoesNotExist()
         compose.runOnIdle { finishNew.complete("Nowa propozycja") }
         compose.onNodeWithText("Nowa propozycja").assertIsDisplayed()
+    }
+
+    @Test fun losingAvailabilityCancelsRecordingAndPreservesDraft() {
+        val unavailable = mutableStateOf<String?>(null)
+        val stopped = CompletableDeferred<Unit>()
+        compose.setContent {
+            DictationDraftEditor(unavailable = unavailable.value) {
+                try {
+                    awaitCancellation()
+                } finally {
+                    stopped.complete(Unit)
+                }
+            }
+        }
+        val field = compose.onNode(hasSetTextAction())
+        field.performTextInput("Treść użytkownika")
+        compose.onNodeWithText("Dyktuj po polsku").performClick()
+        compose.onNodeWithText("Anuluj dyktowanie").assertIsDisplayed()
+        compose.runOnIdle { unavailable.value = "Brak dostępu do mikrofonu." }
+        compose.onNodeWithText("Brak dostępu do mikrofonu.").assertIsDisplayed()
+        compose.waitUntil(5_000) { stopped.isCompleted }
+        compose.onNodeWithText("Anuluj dyktowanie").assertDoesNotExist()
+        compose.onNodeWithText("Wstaw tekst").assertDoesNotExist()
+        field.assertTextContains("Treść użytkownika")
+        compose.runOnIdle { unavailable.value = null }
+        compose.onNodeWithText("Dyktuj po polsku").assertIsDisplayed()
     }
 
     @Test fun cancelledSessionCannotInsertLateTextIntoTheDraft() {
