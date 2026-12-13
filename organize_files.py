@@ -50,6 +50,8 @@ def organize_files(source_dir: str = ".", output_dir: str = "organized") -> dict
     if source_path == output_path:
         raise ValueError("Source and output directories must be different.")
 
+    source_entries = sorted(source_path.iterdir())
+
     if output_path.exists() and not output_path.is_dir():
         raise NotADirectoryError(f"Output path is not a directory: {output_path}")
 
@@ -57,7 +59,7 @@ def organize_files(source_dir: str = ".", output_dir: str = "organized") -> dict
     processed = 0
     skipped = 0
 
-    for source_file in sorted(source_path.iterdir()):
+    for source_file in source_entries:
         if source_file.name.startswith(("_", ".")):
             skipped += 1
             continue
