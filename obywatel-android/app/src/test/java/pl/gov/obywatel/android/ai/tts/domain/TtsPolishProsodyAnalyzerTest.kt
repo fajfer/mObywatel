@@ -114,6 +114,40 @@ class TtsPolishProsodyAnalyzerTest {
     }
 
     @Test
+    fun paragraphBreakAfterPunctuationKeepsLongerPauseAndQuestionStyle() {
+        val cases = listOf(
+            "Pierwsza część," to 140,
+            "Pierwsza część;" to 260,
+            "Pierwsza część:" to 190,
+            "Pierwsza część." to 320,
+            "Pierwsza część!" to 340,
+            "Czy to działa?!" to 420
+        )
+        for ((first, punctuationPause) in cases) {
+            for (ending in listOf("\n", "\r", "\r\n")) {
+                for (count in 0..2) {
+                    val separator = if (count == 0) " " else ending.repeat(count)
+                    val source = first + separator + "Druga część."
+                    val normalized = TtsPolishTextNormalizer.normalize(source)
+                    val segments = normalized.prosodyPlan.segments
+                    assertEquals(listOf(first, "Druga część."), segments.map { it.text })
+                    val expected = when (count) {
+                        0 -> punctuationPause
+                        1 -> maxOf(punctuationPause, 360)
+                        else -> 620
+                    }
+                    assertEquals(expected, segments.first().pauseAfterMs)
+                    assertEquals(first.length, segments.first().sourceEndUtf16)
+                    assertEquals(first.length + separator.length, segments.last().sourceStartUtf16)
+                    if (first.endsWith("?!")) {
+                        assertEquals(TtsProsodyStyle.QUESTION_RISING, segments.first().style)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     fun importantMedicalAndSafetyPhrasesAreSlowerAndEnunciated() {
         val plan = TtsProsodyAnalyzer.analyze(
             TtsPolishTextNormalizer.normalize("Uwaga: należy sprawdzić dawkę przed podaniem."),

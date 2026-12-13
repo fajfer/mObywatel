@@ -210,11 +210,11 @@ object TtsProsodyAnalyzer {
             val current = text[index]
             when (current) {
                 ',' -> {
-                    if (!isDecimalComma(text, index)) return Boundary(index + 1, 140)
+                    if (!isDecimalComma(text, index)) return punctuationBoundary(text, index + 1, 140)
                 }
-                ';' -> return Boundary(index + 1, 260)
+                ';' -> return punctuationBoundary(text, index + 1, 260)
                 ':' -> {
-                    if (!isClockColon(text, index)) return Boundary(index + 1, 190)
+                    if (!isClockColon(text, index)) return punctuationBoundary(text, index + 1, 190)
                 }
                 '?', '!' -> {
                     var end = index
@@ -223,16 +223,11 @@ object TtsProsodyAnalyzer {
                         if (text[end] == '?') hasQuestion = true
                         end++
                     }
-                    return Boundary(end, if (hasQuestion) 420 else 340)
+                    return punctuationBoundary(text, end, if (hasQuestion) 420 else 340)
                 }
                 '.' -> {
                     if (isSentencePeriod(text, index)) {
-                        val pause = when (countLineBreaks(text, index + 1)) {
-                            0 -> 320
-                            1 -> 360
-                            else -> 620
-                        }
-                        return Boundary(index + 1, pause)
+                        return punctuationBoundary(text, index + 1, 320)
                     }
                 }
                 '\n', '\r' -> {
@@ -263,6 +258,16 @@ object TtsProsodyAnalyzer {
         val token = text.substring(tokenStart, index).trimEnd('.', ',').lowercase(Locale.ROOT)
         if (token in abbreviationTokens) return false
         return true
+    }
+
+    // A structural break may lengthen a punctuation pause, never shorten it.
+    private fun punctuationBoundary(text: String, end: Int, punctuationPause: Int): Boundary {
+        val pause = when (countLineBreaks(text, end)) {
+            0 -> punctuationPause
+            1 -> maxOf(punctuationPause, 360)
+            else -> 620
+        }
+        return Boundary(end, pause)
     }
 
     // CRLF is one logical line break, not an empty line. Preserve the
