@@ -216,8 +216,15 @@ object TtsProsodyAnalyzer {
                 ':' -> {
                     if (!isClockColon(text, index)) return Boundary(index + 1, 190)
                 }
-                '?' -> return Boundary(index + 1, 420)
-                '!' -> return Boundary(index + 1, 340)
+                '?', '!' -> {
+                    var end = index
+                    var hasQuestion = false
+                    while (end < text.length && (text[end] == '?' || text[end] == '!')) {
+                        if (text[end] == '?') hasQuestion = true
+                        end++
+                    }
+                    return Boundary(end, if (hasQuestion) 420 else 340)
+                }
                 '.' -> {
                     if (isSentencePeriod(text, index)) {
                         val pause = when {
@@ -267,7 +274,8 @@ object TtsProsodyAnalyzer {
     }
 
     private fun isYesNoQuestion(phrase: String): Boolean =
-        phrase.trimStart().endsWith("?") && yesNoQuestionPattern.containsMatchIn(phrase)
+        phrase.takeLastWhile { it == '?' || it == '!' }.contains('?') &&
+            yesNoQuestionPattern.containsMatchIn(phrase)
 }
 
 /**
