@@ -28,6 +28,21 @@ python3 "$demo/clean_line_numbers.py"
 
 Skrypt rozpoznaje pełną sekwencję od 1, z co najmniej pięcioma wierszami. Nie usuwa dowolnych cyfr z tekstu.
 
+## Dlaczego nie widać plików z niektórych katalogów
+
+Podgląd, zapis i zmiana nazw omijają całe poddrzewa o nazwach
+`.git`, `__pycache__`, `node_modules`, `.venv`, `venv`, `build` i `dist`.
+To dopasowanie pełnej nazwy: `proba/build/lista.txt.html` zostanie
+pominięta, ale `proba/build-notes/lista.txt.html` może trafić do podglądu.
+Pliki przypisane do pominiętego poddrzewa nie zwiększają licznika
+`scanned`, nawet jeśli sam plik zawiera prawidłową numerację.
+
+Jeżeli potrzebujesz sprawdzić taki plik, zrób jego kopię w osobnym
+katalogu próbnym i uruchom tam kopię skryptu, najpierw bez `--write`.
+Nie zmieniaj nazwy rzeczywistego katalogu `build` ani `node_modules`
+tylko po to, żeby wymusić skan. Zachowanie obu etapów pokazuje
+[test pomijania katalogów](../tests/test_clean_line_numbers_excluded_dirs.py).
+
 ## Zmiana nazw plików z końcówką `.ext.html`
 
 Użyj **osobnego katalogu roboczego z kopiami**. Opcja `--rename` dodaje przegląd nazw: przykładowo `notatka.txt.html` może stać się `notatka.txt`, a zwykły `index.html` nie kwalifikuje się do tego kroku. Istniejący plik docelowy jest pomijany, bez nadpisania.
