@@ -15,6 +15,10 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import pl.gov.obywatel.android.ai.speech.dictation.LocalDictationPanel
 import pl.gov.obywatel.android.ai.tts.domain.TtsReadingPlanner
 import pl.gov.obywatel.android.ai.tts.domain.READING_INPUT_LIMIT_UTF16
@@ -90,17 +94,50 @@ private fun readingProfileLabel(profile: TtsProsodyProfile?): String = when (pro
     TtsProsodyProfile.CONVERSATIONAL -> "Konwersacyjny"
 }
 
+private class ReadingPreviewRequest(val text: String, val profile: TtsProsodyProfile?)
+
 @Composable
-internal fun AiReadingPlanPreview(onStatus: (String) -> Unit) {
+internal fun AiReadingPlanPreview(
+    prepare: suspend (String, TtsProsodyProfile?) -> TtsReadingPlan = { text, selectedProfile ->
+        withContext(Dispatchers.Default) { TtsReadingPlanner.plan(text, prosodyProfileOverride = selectedProfile) }
+    },
+    onStatus: (String) -> Unit
+) {
     var source by remember { mutableStateOf("") }
     var inputTruncated by remember { mutableStateOf(false) }
     var profile by remember { mutableStateOf<TtsProsodyProfile?>(null) }
     var plan by remember { mutableStateOf<TtsReadingPlan?>(null) }
     var expanded by remember { mutableStateOf(false) }
 
+    var request by remember { mutableStateOf<ReadingPreviewRequest?>(null) }
+    val currentPrepare by rememberUpdatedState(prepare)
+    val currentOnStatus by rememberUpdatedState(onStatus)
+
     fun clearPreview() {
+        request = null
         plan = null
         onStatus("")
+    }
+
+    LaunchedEffect(request) {
+        val active = request ?: return@LaunchedEffect
+        try {
+            val result = currentPrepare(active.text, active.profile)
+            ensureActive()
+            if (request === active) {
+                plan = result
+                currentOnStatus("")
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            if (request === active) {
+                plan = null
+                currentOnStatus("Nie można przygotować tekstu.")
+            }
+        } finally {
+            if (request === active) request = null
+        }
     }
 
     Text("Działa lokalne przygotowanie tekstu. Odtwarzanie głosu i silnik TTS nie są jeszcze podłączone.",
@@ -131,11 +168,15 @@ internal fun AiReadingPlanPreview(onStatus: (String) -> Unit) {
             }
         }
     }
-    Button(enabled = source.isNotBlank(), onClick = {
-        runCatching { TtsReadingPlanner.plan(source, prosodyProfileOverride = profile) }
-            .onSuccess { plan = it; onStatus("") }
-            .onFailure { plan = null; onStatus("Nie można przygotować tekstu.") }
+    Button(enabled = source.isNotBlank() && request == null, onClick = {
+        clearPreview()
+        request = ReadingPreviewRequest(source, profile)
     }, modifier = Modifier.fillMaxWidth()) { Text("Przygotuj tekst do czytania") }
+    if (request != null) {
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+        AiToolOperationStatus("Przygotowywanie tekstu…")
+        TextButton(onClick = { clearPreview() }) { Text("Anuluj przygotowanie") }
+    }
     plan?.let { result ->
         Text("Profil planu: ${readingProfileLabel(result.effectiveProsodyProfile)}")
         Text("Liczba odcinków: ${result.normalization.prosodyPlan.segments.size}")
