@@ -17,6 +17,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -102,6 +103,9 @@ internal fun DictationDraftEditor(unavailable: String?, onUseDraft: ((String) ->
         recording = null
         insertionTarget = null
         pending?.cancel()
+    }
+    LaunchedEffect(unavailable) {
+        if (unavailable != null && recording != null) cancelRecording()
     }
     DisposableEffect(view) {
         val lifecycle = view.findViewTreeLifecycleOwner()?.lifecycle
