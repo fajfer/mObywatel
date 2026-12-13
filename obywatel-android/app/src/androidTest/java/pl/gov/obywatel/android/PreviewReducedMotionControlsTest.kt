@@ -43,6 +43,38 @@ class PreviewReducedMotionControlsTest {
         composeRule.runOnIdle { assertEquals(0, calls) }
     }
 
+    @Test fun pausedPreviewOffersHelpWithoutInvokingMotion() {
+        var calls = 0
+        composeRule.setContent {
+            MaterialTheme {
+                PreviewMotionControls(false, false, { calls++ }, motionAllowed = true,
+                    readAvailable = true, resumed = false)
+            }
+        }
+        composeRule.onNodeWithText("Animuj").assertIsNotEnabled()
+        composeRule.onNodeWithText("Dlaczego animacja jest niedostępna?").performClick()
+        composeRule.onNodeWithText("Ograniczenia animacji").assertIsDisplayed()
+        composeRule.onNodeWithText("Zamknij").performClick()
+        composeRule.onNodeWithText("Animuj").assertIsNotEnabled()
+        composeRule.runOnIdle { assertEquals(0, calls) }
+    }
+
+    @Test fun unavailablePreferenceReadOffersHelpWithoutInvokingMotion() {
+        var calls = 0
+        composeRule.setContent {
+            MaterialTheme {
+                PreviewMotionControls(false, false, { calls++ }, motionAllowed = true,
+                    readAvailable = false, resumed = true)
+            }
+        }
+        composeRule.onNodeWithText("Animuj").assertIsNotEnabled()
+        composeRule.onNodeWithText("Dlaczego animacja jest niedostępna?").performClick()
+        composeRule.onNodeWithText("Ograniczenia animacji").assertIsDisplayed()
+        composeRule.onNodeWithText("Zamknij").performClick()
+        composeRule.onNodeWithText("Animuj").assertIsNotEnabled()
+        composeRule.runOnIdle { assertEquals(0, calls) }
+    }
+
     @Test fun restoringPreferenceRestoresControlWithoutClaimingActiveMotion() {
         val allowed = mutableStateOf(false)
         composeRule.setContent {
