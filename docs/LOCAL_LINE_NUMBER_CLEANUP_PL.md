@@ -9,6 +9,10 @@ SPDX-License-Identifier: CC0-1.0
 
 [`clean_line_numbers.py`](../clean_line_numbers.py) domyślnie pokazuje, które pliki może zmienić. **Skanuje katalog, w którym leży sam skrypt**, i jego podkatalogi. Zmiana katalogu poleceniem `cd` nie ogranicza skanowania, jeśli uruchamiasz skrypt po ścieżce z innego miejsca. Do sprawdzenia pojedynczego pliku skopiuj skrypt i kopię pliku do osobnego, pustego katalogu.
 
+Podawaj pełne nazwy opcji, np. `--write` i `--rename`. Skróty takie jak `--w` są odrzucane z kodem **2**, zanim skrypt zacznie zmieniać pliki. Skan treści pomija pliki kończące się na `.bak`, również `.BAK` i `.BaK`.
+
+Jeżeli zapis zwróci kod **1**, przeczytaj wiersze z błędami i podsumowanie `Summary`. Na przykład `candidates=1, errors=1` w trybie zapisu oznacza jeden oczyszczony plik i jeden błąd. Błąd nie cofa poprawnie zapisanych zmian w innych plikach. Jeżeli przyczyną jest istniejąca kopia zapasowa, zachowaj ją i wykonaj ponowny podgląd na oddzielnej kopii roboczej, zamiast usuwać kopię lub ponawiać zapis w całym katalogu.
+
 Przykład na tekstowym pliku fikcyjnym (uruchom z katalogu repozytorium):
 
 ```sh
