@@ -68,6 +68,31 @@ class PreviewMotionEnvironmentTest {
         assertFalse(environment.observationAvailable)
     }
 
+    @Test fun diagnosticSeparatesReadFailureObserverFailureAndSystemRestriction() {
+        assertEquals(PreviewMotionAvailability.NOT_RESUMED,
+            observedPreviewMotionEnvironment(false, false, false).availability)
+        assertEquals(PreviewMotionAvailability.READ_UNAVAILABLE,
+            observedPreviewMotionEnvironment(false, true, true, readAvailable = false).availability)
+        assertEquals(PreviewMotionAvailability.OBSERVATION_UNAVAILABLE,
+            observedPreviewMotionEnvironment(true, true, false).availability)
+        assertEquals(PreviewMotionAvailability.SYSTEM_RESTRICTED,
+            observedPreviewMotionEnvironment(false, true, false).availability)
+        assertEquals(PreviewMotionAvailability.AVAILABLE,
+            observedPreviewMotionEnvironment(true, true, true).availability)
+    }
+
+    @Test fun diagnosticStatusDoesNotChangeRequestOrMotionPolicy() {
+        val missing = observedPreviewMotionEnvironment(false, true, false, readAvailable = false)
+        val restricted = observedPreviewMotionEnvironment(false, true, true)
+        val paused = restricted.copy(resumed = false)
+        assertFalse(missing.isActive(true))
+        assertFalse(missing.shouldClearRequest())
+        assertFalse(restricted.isActive(true))
+        assertTrue(restricted.shouldClearRequest())
+        assertFalse(paused.isActive(true))
+        assertFalse(paused.shouldClearRequest())
+    }
+
     @Test fun observedPreferenceAndLifecycleMustBothAllowMotion() {
         for (allowed in listOf(false, true)) {
             for (resumed in listOf(false, true)) {
