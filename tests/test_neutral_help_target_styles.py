@@ -22,6 +22,14 @@ class NeutralHelpTargetStylesTests(unittest.TestCase):
         self.assertIsNotNone(rule, f"Missing separate rule for {selector}")
         return rule.group(1)
 
+    def test_fragment_headings_reserve_scalable_space_before_the_target(self):
+        headings = self.declarations("main :is(h1, h2)[id]")
+        spacing = re.search(
+            r"(?:^|;)\s*scroll-margin-block-start:\s*(\d+(?:\.\d+)?)rem\s*;", headings
+        )
+        self.assertIsNotNone(spacing, "Fragment targets need scalable scroll spacing.")
+        self.assertGreater(float(spacing.group(1)), 0)
+
     def test_fragment_target_and_keyboard_focus_have_distinct_cues(self):
         target = self.declarations("main :is(h1, h2):target")
         focus = self.declarations(":focus-visible")
