@@ -59,3 +59,11 @@ class NeutralHelpTargetStylesTests(unittest.TestCase):
         links = self.declarations("a")
         self.assertRegex(links, r"\btext-decoration:\s*underline\s*;")
         self.assertRegex(links, r"\btext-underline-offset:\s*0?\.\d+em\s*;")
+
+    def test_forced_colors_use_system_focus_color(self):
+        self.assertRegex(
+            self.css,
+            r"@media\s*\(forced-colors:\s*active\)\s*\{\s*:focus-visible\s*\{"
+            r"\s*outline-color:\s*Highlight\s*;\s*\}\s*\}",
+        )
+        self.assertNotRegex(self.css, r"\bforced-color-adjust:\s*none\b")
