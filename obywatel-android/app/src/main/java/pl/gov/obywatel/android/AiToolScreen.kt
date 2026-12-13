@@ -17,6 +17,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import pl.gov.obywatel.android.ai.speech.dictation.LocalDictationPanel
 import pl.gov.obywatel.android.ai.tts.domain.TtsReadingPlanner
+import pl.gov.obywatel.android.ai.tts.domain.TtsReadingPlan
+import pl.gov.obywatel.android.ai.tts.domain.TtsProsodyProfile
 
 internal enum class AiToolEntry(val title: String, val description: String, val icon: Int) {
     TTS("Synteza mowy — TTS", "Przygotowanie tekstu, głosy i silnik mowy", R.drawable.lib_ic_music),
@@ -44,21 +46,7 @@ internal fun AiToolScreen(tool: AiToolEntry, onBack: () -> Unit, embedded: Boole
         Text(tool.description, style = MaterialTheme.typography.bodyMedium)
         when (tool) {
             AiToolEntry.TTS, AiToolEntry.READER -> {
-                var source by remember(tool) { mutableStateOf("") }
-                var normalized by remember(tool) { mutableStateOf("") }
-                Text("Działa lokalne przygotowanie tekstu. Odtwarzanie głosu i silnik TTS nie są jeszcze podłączone.",
-                    style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(source, { source = it.take(10000); normalized = "" },
-                    label = { Text("Tekst do przeczytania") }, modifier = Modifier.fillMaxWidth(), minLines = 4)
-                Button(enabled = source.isNotBlank(), onClick = {
-                    runCatching { TtsReadingPlanner.plan(source).normalization.text }
-                        .onSuccess { normalized = it; status = "" }
-                        .onFailure { normalized = ""; status = "Nie można przygotować tekstu." }
-                }, modifier = Modifier.fillMaxWidth()) { Text("Przygotuj tekst do czytania") }
-                if (normalized.isNotBlank()) {
-                    Text("Tekst po normalizacji", fontWeight = FontWeight.Bold)
-                    androidx.compose.foundation.text.selection.SelectionContainer { Text(normalized) }
-                }
+                key(tool) { AiReadingPlanPreview { status = it } }
             }
             AiToolEntry.ASR -> LocalDictationPanel()
             AiToolEntry.CHATGPT, AiToolEntry.DOT, AiToolEntry.AUTOPILOT -> {
@@ -88,5 +76,62 @@ internal fun AiToolOperationStatus(status: String) {
     if (status.isNotBlank()) {
         Text(status, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+private fun readingProfileLabel(profile: TtsProsodyProfile?): String = when (profile) {
+    null -> "Automatyczny"
+    TtsProsodyProfile.GENERAL -> "Ogólny"
+    TtsProsodyProfile.EDUCATIONAL -> "Edukacyjny"
+    TtsProsodyProfile.MEDICAL -> "Medyczny"
+    TtsProsodyProfile.LEGAL -> "Prawniczy"
+    TtsProsodyProfile.CONVERSATIONAL -> "Konwersacyjny"
+}
+
+@Composable
+internal fun AiReadingPlanPreview(onStatus: (String) -> Unit) {
+    var source by remember { mutableStateOf("") }
+    var profile by remember { mutableStateOf<TtsProsodyProfile?>(null) }
+    var plan by remember { mutableStateOf<TtsReadingPlan?>(null) }
+    var expanded by remember { mutableStateOf(false) }
+
+    fun clearPreview() {
+        plan = null
+        onStatus("")
+    }
+
+    Text("Działa lokalne przygotowanie tekstu. Odtwarzanie głosu i silnik TTS nie są jeszcze podłączone.",
+        style = MaterialTheme.typography.bodySmall)
+    OutlinedTextField(source, { source = it.take(10000); clearPreview() },
+        label = { Text("Tekst do przeczytania") }, modifier = Modifier.fillMaxWidth(), minLines = 4)
+    Box {
+        OutlinedButton(onClick = { expanded = true }) { Text("Profil: ${readingProfileLabel(profile)}") }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            (listOf<TtsProsodyProfile?>(null) + TtsProsodyProfile.entries).forEach { option ->
+                DropdownMenuItem(text = { Text(readingProfileLabel(option)) }, onClick = {
+                    expanded = false
+                    if (profile != option) {
+                        profile = option
+                        clearPreview()
+                    }
+                })
+            }
+        }
+    }
+    Button(enabled = source.isNotBlank(), onClick = {
+        runCatching { TtsReadingPlanner.plan(source, prosodyProfileOverride = profile) }
+            .onSuccess { plan = it; onStatus("") }
+            .onFailure { plan = null; onStatus("Nie można przygotować tekstu.") }
+    }, modifier = Modifier.fillMaxWidth()) { Text("Przygotuj tekst do czytania") }
+    plan?.let { result ->
+        Text("Profil planu: ${readingProfileLabel(result.effectiveProsodyProfile)}")
+        Text("Liczba odcinków: ${result.normalization.prosodyPlan.segments.size}")
+        if (result.classification.requiresHumanConfirmation && !result.usedManualProfileOverride) {
+            Text("Automatyczna klasyfikacja jest orientacyjna. Możesz wybrać profil ręcznie.")
+        }
+        if (result.normalization.text.isNotBlank()) {
+            Text("Tekst po normalizacji", fontWeight = FontWeight.Bold)
+            androidx.compose.foundation.text.selection.SelectionContainer { Text(result.normalization.text) }
+        }
     }
 }
