@@ -72,12 +72,20 @@ class DiagnosticHistoryCodecTest {
                 setOf(DiagnosticNetworkTransport.WIFI, DiagnosticNetworkTransport.VPN)))
         val llm = event(sequence = 2).copy(component = DiagnosticComponent.AI, protocol = DiagnosticProtocol.LOCAL,
             stage = DiagnosticStage.LLM_TOKEN_GENERATION, outcome = DiagnosticOutcome.OK,
-            llmMetrics = DiagnosticLlmMetrics(8, 200, null))
+            llmMetrics = DiagnosticLlmMetrics(8, 200, 30))
         val memory = event(sequence = 3).copy(component = DiagnosticComponent.APP, protocol = DiagnosticProtocol.LOCAL,
             stage = DiagnosticStage.APP_MEMORY_SAMPLE, outcome = DiagnosticOutcome.OK,
             memorySample = DiagnosticMemorySample(1024, 4096, 2048, 10))
-        val events = listOf(network, llm, memory)
+        val noTokens = llm.copy(identity = llm.identity.copy(sequence = 4),
+            llmMetrics = DiagnosticLlmMetrics(0, 200, null))
+        val events = listOf(network, llm, memory, noTokens)
         assertEquals(events, DiagnosticHistoryCodec.decode(DiagnosticHistoryCodec.encode(events)))
+    }
+
+    @Test fun rejectsMissingFirstTokenObservationForPositiveTokenCount() {
+        val metrics = DiagnosticMetricJson.llm(DiagnosticLlmMetrics(8, 200, 30))
+        metrics.put("firstTokenMillis", JSONObject.NULL)
+        assertTrue(runCatching { DiagnosticMetricJson.readLlm(metrics) }.isFailure)
     }
 
     @Test fun rejectsUnexpectedMetricFieldsAndCoercedNumbers() {
