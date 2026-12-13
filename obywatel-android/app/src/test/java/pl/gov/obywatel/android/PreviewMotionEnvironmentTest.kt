@@ -111,6 +111,27 @@ class PreviewMotionEnvironmentTest {
         assertTrue(unknown.copy(allowed = true, readAvailable = true).isActive(true))
         assertTrue(observedPreviewMotionEnvironment(false, true, false).shouldClearRequest())
     }
+    @Test fun readFailureIsReportedOnceAndRecoveryIsNotAnError() {
+        val log = DiagnosticBuffer()
+        log.setLevel(DiagnosticLevel.DEBUG)
+        recordPreviewMotionReadTransition(PreviewMotionAvailability.NOT_RESUMED,
+            PreviewMotionAvailability.READ_UNAVAILABLE, log)
+        repeat(5) {
+            recordPreviewMotionReadTransition(PreviewMotionAvailability.READ_UNAVAILABLE,
+                PreviewMotionAvailability.READ_UNAVAILABLE, log)
+        }
+        recordPreviewMotionReadTransition(PreviewMotionAvailability.READ_UNAVAILABLE,
+            PreviewMotionAvailability.SYSTEM_RESTRICTED, log)
+        recordPreviewMotionReadTransition(PreviewMotionAvailability.SYSTEM_RESTRICTED,
+            PreviewMotionAvailability.AVAILABLE, log)
+        val events = log.state.value.events
+        assertEquals(2, events.size)
+        assertEquals(DiagnosticLevel.ERROR, events[0].level)
+        assertEquals(DiagnosticError.CONFIGURATION, events[0].error)
+        assertEquals(DiagnosticLevel.DEBUG, events[1].level)
+        assertEquals(DiagnosticOutcome.OK, events[1].outcome)
+    }
+
     @Test fun observerFailureIsDebugOnlyAndDoesNotDisableMotion() {
         val log = DiagnosticBuffer()
         recordPreviewMotionObserverRegistration(false, log)
