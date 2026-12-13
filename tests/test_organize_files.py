@@ -252,6 +252,31 @@ class OrganizeFilesTests(unittest.TestCase):
         self.assertEqual(source_file.read_bytes(), b"source")
         self.assertEqual(set(self.root.iterdir()), {self.source, self.output})
 
+    def test_cli_names_output_directory_when_preparation_fails(self):
+        source_file = self.source / "fixture.txt"
+        source_file.write_bytes(b"synthetic input")
+        stdout, stderr = StringIO(), StringIO()
+        actual_mkdir = Path.mkdir
+
+        def mkdir_until_error(path, *args, **kwargs):
+            if path == self.output:
+                raise OSError("synthetic directory setup failure")
+            return actual_mkdir(path, *args, **kwargs)
+
+        with (
+            patch.object(sys, "argv", ["organize_files.py", str(self.source), str(self.output)]),
+            patch.object(Path, "mkdir", mkdir_until_error),
+            redirect_stdout(stdout),
+            redirect_stderr(stderr),
+        ):
+            self.assertEqual(main(), 1)
+
+        self.assertIn(f"Could not prepare output directory {self.output}", stderr.getvalue())
+        self.assertIn("synthetic directory setup failure", stderr.getvalue())
+        self.assertEqual(stdout.getvalue(), "")
+        self.assertFalse(self.output.exists())
+        self.assertEqual(source_file.read_bytes(), b"synthetic input")
+
     def test_cli_explains_a_file_blocking_nested_destination(self):
         self.output.mkdir()
         blocker = self.output / "folder"

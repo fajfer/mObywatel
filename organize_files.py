@@ -55,7 +55,10 @@ def organize_files(source_dir: str = ".", output_dir: str = "organized") -> dict
     if output_path.exists() and not output_path.is_dir():
         raise NotADirectoryError(f"Output path is not a directory: {output_path}")
 
-    output_path.mkdir(parents=True, exist_ok=True)
+    try:
+        output_path.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise OSError(f"Could not prepare output directory {output_path}: {exc}") from exc
     processed = 0
     skipped = 0
 
