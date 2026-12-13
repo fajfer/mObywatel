@@ -97,6 +97,8 @@ class OrganizeFilesTests(unittest.TestCase):
         second = self.source / "fixture__b.txt"
         first.write_bytes(b"first fixture")
         second.write_bytes(b"second fixture")
+        ignored = self.source / ".fixture-ignore.txt"
+        ignored.write_bytes(b"must remain in source")
         real_copy = shutil.copy2
 
         def copy_until_error(source, target):
@@ -118,6 +120,8 @@ class OrganizeFilesTests(unittest.TestCase):
         self.assertEqual((self.output / "fixture" / "a.txt").read_bytes(), b"first fixture")
         self.assertFalse((self.output / "fixture" / "b.txt").exists())
         self.assertEqual(second.read_bytes(), b"second fixture")
+        self.assertEqual(ignored.read_bytes(), b"must remain in source")
+        self.assertFalse((self.output / ignored.name).exists())
 
     def test_cli_help_does_not_copy_files(self):
         source_file = self.source / "fake__message.txt"
