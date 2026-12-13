@@ -124,7 +124,8 @@ def main() -> int:
     arguments = sys.argv[1:]
     if arguments in (["-h"], ["--help"]):
         print(usage)
-        print("Copy files into an organized directory; the default output is 'organized'.")
+        print("Copy files from the current working directory by default.")
+        print("The default output is ./organized in that directory, even with an explicit source.")
         print("Use -- before a path named -h or --help; ./--help also works.")
         return 0
     if arguments[:1] == ["--"]:
