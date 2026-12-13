@@ -54,3 +54,8 @@ class NeutralHelpTargetStylesTests(unittest.TestCase):
         self.assertIsNotNone(minimum, "Topic controls should use a scalable minimum height.")
         self.assertGreaterEqual(float(minimum.group(1)), 3)
         self.assertNotRegex(summary, r"(?:^|;)\s*(?:height|block-size|max-height|max-block-size)\s*:")
+
+    def test_links_keep_an_explicit_underline_independent_of_the_palette(self):
+        links = self.declarations("a")
+        self.assertRegex(links, r"\btext-decoration:\s*underline\s*;")
+        self.assertRegex(links, r"\btext-underline-offset:\s*0?\.\d+em\s*;")
