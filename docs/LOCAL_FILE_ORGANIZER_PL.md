@@ -27,6 +27,20 @@ python3 organize_files.py "$demo/wejscie" "$demo/wynik"
 cmp "$demo/wejscie/notatki__przyklad.txt" "$demo/wynik/notatki/przyklad.txt"
 ```
 
+## Katalog nazwany `--help` lub `-h`
+
+Samo `--help` albo `-h` jako jedyny argument wyświetla pomoc. Jeżeli
+katalog ma taką nazwę, poprzedź ścieżkę separatorem `--` lub podaj ją
+jako `./--help`:
+
+```sh
+python3 organize_files.py -- --help wynik
+python3 organize_files.py -- wejscie --help
+```
+
+W pierwszym poleceniu `--help` jest źródłem, w drugim wynikiem. To dwie
+niezależne próby: nie używaj niepustego katalogu źródłowego jako wyniku.
+
 ## Taka sama nazwa folderu nie oznacza tej samej ścieżki
 
 - `wejscie/notatki` i `wyniki/notatki` to dwa różne katalogi. Jeśli drugi
@@ -71,7 +85,7 @@ Przed kopiowaniem organizator sprawdza argumenty oraz ścieżki źródłową i w
 
 | Komunikat | Kod wyjścia | Co zrobić |
 |---|---:|---|
-| `Usage: organize_files.py [source_dir] [output_dir]` | 2 | Podaj najwyżej dwie ścieżki: źródło i katalog wynikowy. Ścieżki ze spacjami ujmij w cudzysłów. |
+| `Usage: organize_files.py [--] [source_dir] [output_dir]` | 2 | Podaj najwyżej dwie ścieżki: źródło i katalog wynikowy. Ścieżki ze spacjami ujmij w cudzysłów. |
 | `Source and output directories must be different.` | 1 | Wskaż inny katalog wynikowy. Dopisek `/.` nie tworzy osobnego katalogu. |
 | `Source directory does not exist:` | 1 | Sprawdź, czy podana ścieżka istnieje i czy nie ma w niej literówki. |
 | `Source path is not a directory:` | 1 | Wskaż katalog zawierający pliki, nie pojedynczy plik. |
