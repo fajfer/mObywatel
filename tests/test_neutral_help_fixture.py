@@ -125,7 +125,7 @@ class NeutralHelpFixtureTests(unittest.TestCase):
             def __init__(self):
                 super().__init__()
                 self.languages = []
-                self.main_count = 0
+                self.main_labels = []
                 self.sections = []
 
             def handle_starttag(self, tag, attrs):
@@ -133,7 +133,7 @@ class NeutralHelpFixtureTests(unittest.TestCase):
                 if tag == "html":
                     self.languages.append(values.get("lang"))
                 elif tag == "main":
-                    self.main_count += 1
+                    self.main_labels.append(values.get("aria-labelledby", "").split())
                 elif tag == "section":
                     self.sections.append(values.get("aria-labelledby", "").split())
 
@@ -141,7 +141,7 @@ class NeutralHelpFixtureTests(unittest.TestCase):
         parsed.feed(self.html)
         parsed.close()
         self.assertEqual(parsed.languages, ["pl"])
-        self.assertEqual(parsed.main_count, 1)
+        self.assertEqual(parsed.main_labels, [["poczatek"]])
         self.assertEqual(parsed.sections, [["tematy"]])
 
     def test_both_color_schemes_keep_text_links_and_focus_visible(self):
