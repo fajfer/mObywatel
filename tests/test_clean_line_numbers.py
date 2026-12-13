@@ -10,7 +10,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from clean_line_numbers import main, has_line_numbers, is_text_file, process_file, remove_line_numbers
+from clean_line_numbers import (
+    main, has_line_numbers, is_text_file, process_file, remove_line_numbers, rename_html_files,
+)
 
 
 def numbered(*lines):
@@ -215,6 +217,34 @@ class CleanLineNumbersTests(unittest.TestCase):
             self.assertEqual(candidates, ["a.txt", "z.txt", "a-sub/input.txt", "z-sub/input.txt"])
             for name in fixtures:
                 self.assertEqual((root / name).read_text(encoding="utf-8"), listing)
+
+    def test_rename_preview_and_write_use_stable_path_order(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            names = ["z.txt.html", "a.txt.html", "z-sub/q.txt.html", "a-sub/q.txt.html"]
+            for name in names:
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(name.encode("ascii"))
+
+            def unsorted_walk(start, followlinks):
+                self.assertEqual(start, root)
+                self.assertFalse(followlinks)
+                folders = ["z-sub", "a-sub"]
+                yield root, folders, ["z.txt.html", "a.txt.html"]
+                for folder in folders:
+                    yield root / folder, [], ["q.txt.html"]
+
+            expected = ["a.txt.html", "z.txt.html", "a-sub/q.txt.html", "z-sub/q.txt.html"]
+            with patch("clean_line_numbers.os.walk", unsorted_walk):
+                preview = rename_html_files(root)
+                self.assertEqual([old.relative_to(root).as_posix() for old, _ in preview], expected)
+                self.assertTrue(all((root / name).is_file() for name in names))
+                written = rename_html_files(root, dry_run=False)
+            self.assertEqual(written, preview)
+            for original, target in written:
+                self.assertFalse(original.exists())
+                self.assertEqual(target.read_bytes(), original.relative_to(root).as_posix().encode("ascii"))
 
     def test_failed_replace_preserves_original_and_backup_without_temp_file(self):
         with tempfile.TemporaryDirectory() as directory:
