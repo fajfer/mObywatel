@@ -27,6 +27,18 @@ python3 organize_files.py "$demo/wejscie" "$demo/wynik"
 cmp "$demo/wejscie/notatki__przyklad.txt" "$demo/wynik/notatki/przyklad.txt"
 ```
 
+## Taka sama nazwa folderu nie oznacza tej samej ścieżki
+
+- `wejscie/notatki` i `wyniki/notatki` to dwa różne katalogi. Jeśli drugi
+  jest pusty, może być wynikiem, choć ma taki sam ostatni człon nazwy.
+- `wejscie/notatki` i `wejscie/notatki/.` oznaczają ten sam katalog.
+  Organizator odmówi kopiowania. Zmień ścieżkę katalogu wynikowego,
+  zamiast dodawać do niej kropkę lub podawać tę samą ścieżkę jako absolutną.
+
+Po udanym przebiegu linia `Output:` pokazuje pełną ścieżkę wyniku. Oba
+przypadki są w testach: [różne ścieżki, ta sama nazwa](../tests/test_organizer_same_basename_distinct_directories.py)
+i [dwa zapisy tej samej ścieżki](../tests/test_organizer_same_directory_alias.py).
+
 ## Co oznacza licznik „skipped”
 
 Organizator odczytuje tylko wpisy bezpośrednio w katalogu źródłowym.
