@@ -5,6 +5,10 @@ package pl.gov.obywatel.android
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -31,5 +35,22 @@ class NextcloudSortOptionsTest {
         composeRule.onNodeWithText("Liczba").assertIsNotSelected()
         composeRule.onNodeWithText("Kolejność serwera").performClick().assertIsSelected()
         composeRule.onNodeWithText("Nazwa").assertIsNotSelected()
+    }
+
+    @Test fun directionLabelTogglesOnlyWhenSortingIsEnabled() {
+        val checked = mutableStateOf(false)
+        val enabled = mutableStateOf(false)
+        composeRule.setContent {
+            MaterialTheme {
+                NextcloudDescendingOption(checked.value, enabled.value) { checked.value = it }
+            }
+        }
+        val direction = composeRule.onNodeWithText("Malejąco")
+        direction.assertIsNotEnabled().assertIsOff()
+        composeRule.runOnIdle { enabled.value = true }
+        direction.assertIsEnabled().performClick().assertIsOn()
+        direction.performClick().assertIsOff()
+        composeRule.runOnIdle { enabled.value = false }
+        direction.assertIsNotEnabled().assertIsOff()
     }
 }
