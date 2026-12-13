@@ -15,8 +15,15 @@ class DisclosureParser(HTMLParser):
         super().__init__()
         self.open_elements = []
         self.children = []
+        self.explicit_tab_stops = []
+        self.fragment_links = []
 
     def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        if "tabindex" in attributes:
+            self.explicit_tab_stops.append((tag, attributes.get("id"), attributes["tabindex"]))
+        if tag == "a" and (attributes.get("href") or "").startswith("#"):
+            self.fragment_links.append(attributes)
         if self.open_elements and self.open_elements[-1][0] == "details":
             self.open_elements[-1][1].append((tag, dict(attrs)))
         children = []
@@ -53,3 +60,22 @@ class NeutralHelpDisclosureTests(unittest.TestCase):
                     & summaries[0].keys(),
                     "Let the browser expose focus, role and state for the native control.",
                 )
+
+    def test_native_links_have_no_manual_tab_order_or_hidden_state(self):
+        fixture = (
+            Path(__file__).resolve().parents[1]
+            / "docs" / "audits" / "fixtures" / "neutral-help-accordion.html"
+        )
+        parsed = DisclosureParser()
+        parsed.feed(fixture.read_text(encoding="utf-8"))
+        parsed.close()
+
+        # Fragment headings may receive focus, but must not gain Tab stops.
+        self.assertEqual(
+            parsed.explicit_tab_stops,
+            [("h1", "poczatek", "-1"), ("h2", "tematy", "-1")],
+        )
+        self.assertEqual([link["href"] for link in parsed.fragment_links], ["#tematy", "#poczatek"])
+        for link in parsed.fragment_links:
+            with self.subTest(target=link["href"]):
+                self.assertFalse({"hidden", "inert", "aria-hidden", "role"} & link.keys())
