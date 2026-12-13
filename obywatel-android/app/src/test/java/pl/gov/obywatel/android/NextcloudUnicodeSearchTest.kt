@@ -36,4 +36,19 @@ class NextcloudUnicodeSearchTest {
         assertEquals(listOf(1L, 2L), filterNextcloudTablePage(rows, "zolc\u00a0lodz", 3L, true, numericSort = true).map { it.id })
         assertTrue(filterNextcloudTablePage(rows, "zolc\u00a0nieobecny", null, false).isEmpty())
     }
+
+    @Test fun tableTitlesMatchPolishAndUnicodeTermsWithoutChangingServerOrder() {
+        val tables = listOf(
+            NextcloudTable(9, nfd("Łódź Żółć"), 1),
+            NextcloudTable(3, "Żółć Łódź", 2),
+            NextcloudTable(2, "Gdańsk Żółć", 3)
+        )
+        for (query in listOf("zolc lodz", "ŁÓDŹ ŻÓŁĆ", nfd("Żółć") + "\u202f" + nfd("Łódź"))) {
+            assertEquals(listOf(9L, 3L), filterNextcloudTables(tables, query).map { it.id })
+        }
+        assertSame(tables, filterNextcloudTables(tables, "\u00a0\t"))
+        assertTrue(filterNextcloudTables(tables, "zolc nieobecny").isEmpty())
+        assertEquals(listOf(9L, 3L, 2L), tables.map { it.id })
+        assertEquals(nfd("Łódź Żółć"), tables.first().title)
+    }
 }

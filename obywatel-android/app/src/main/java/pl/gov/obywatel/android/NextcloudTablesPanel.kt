@@ -94,7 +94,12 @@ internal fun NextcloudTablesPanel(account: NextcloudAccount) {
         }, modifier = Modifier.fillMaxWidth()) { Text("Pobierz listę tabel") }
         if (loaded && tables.isEmpty()) Text("Brak dostępnych tabel.")
         OutlinedTextField(tableQuery, { tableQuery = it.take(160) }, label = { Text("Szukaj tabeli") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        tables.filter { it.title.contains(tableQuery.trim(), ignoreCase = true) }.forEach { entry ->
+        val matchingTables = filterNextcloudTables(tables, tableQuery)
+        if (tables.isNotEmpty() && matchingTables.isEmpty()) Text("Brak tabel pasujących do wyszukiwania.")
+        if (tableQuery.isNotEmpty()) {
+            TextButton(onClick = { tableQuery = "" }) { Text("Wyczyść wyszukiwanie tabel") }
+        }
+        matchingTables.forEach { entry ->
             OutlinedButton(enabled = !busy, onClick = { open(entry, 0) }, modifier = Modifier.fillMaxWidth()) {
                 Text(entry.title + if (entry.rowsCount >= 0) " · ${entry.rowsCount} wierszy" else "")
             }

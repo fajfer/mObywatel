@@ -169,8 +169,21 @@ private fun foldNextcloudPolishSearch(value: String): String {
     }
 }
 
+private fun nextcloudSearchTerms(query: String): List<String> =
+    foldNextcloudPolishSearch(query.trim()).split(NEXTCLOUD_SEARCH_WHITESPACE).filter { it.isNotEmpty() }.distinct()
+
+/** Keep the server order and match all search terms against the table title. */
+internal fun filterNextcloudTables(tables: List<NextcloudTable>, query: String): List<NextcloudTable> {
+    val terms = nextcloudSearchTerms(query)
+    if (terms.isEmpty()) return tables
+    return tables.filter { table ->
+        val title = foldNextcloudPolishSearch(table.title)
+        terms.all { term -> title.contains(term, ignoreCase = true) }
+    }
+}
+
 internal fun filterNextcloudTablePage(rows: List<NextcloudTableRow>, query: String, column: Long?, descending: Boolean, numericSort: Boolean = false): List<NextcloudTableRow> {
-    val terms = foldNextcloudPolishSearch(query.trim()).split(NEXTCLOUD_SEARCH_WHITESPACE).filter { it.isNotEmpty() }.distinct()
+    val terms = nextcloudSearchTerms(query)
     val matching = if (terms.isEmpty()) rows else rows.filter { row ->
         val values = row.cells.values.map(::foldNextcloudPolishSearch)
         terms.all { term -> values.any { it.contains(term, ignoreCase = true) } }
