@@ -3,9 +3,21 @@
 package pl.gov.obywatel.android.ai.speech.dictation
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class DictationInsertionTest {
+    @Test fun diagnosticRepresentationsExcludeDraftAndRecognizedText() {
+        val privateDraft = "synthetic-private-draft"
+        val privateSuggestion = "synthetic-private-suggestion"
+        val target = DictationInsertionTarget(privateDraft, 0, privateDraft.length)
+        val result = insertDictationSuggestion(privateDraft, 0, 0, target, privateSuggestion)
+        assertFalse(target.toString().contains(privateDraft))
+        assertFalse(result.toString().contains(privateSuggestion))
+        assertEquals(privateSuggestion, result.text)
+        assertEquals(privateSuggestion.length, result.cursor)
+    }
+
     @Test fun recordedSelectionSurvivesCursorCollapse() {
         val source = "A stary Z"
         assertEquals(DictationInsertion("A Otwórz dokument Z", 17),
