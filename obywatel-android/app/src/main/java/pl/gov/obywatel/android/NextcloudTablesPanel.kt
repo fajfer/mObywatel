@@ -4,9 +4,13 @@ package pl.gov.obywatel.android
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -110,12 +114,9 @@ internal fun NextcloudTablesPanel(account: NextcloudAccount) {
             OutlinedTextField(rowQuery, { rowQuery = it.take(160) }, label = { Text("Szukaj w wartościach wierszy") },
                 singleLine = true, modifier = Modifier.fillMaxWidth())
             Text("Filtr i sortowanie dotyczą tylko aktualnie pobranej strony (do 50 wierszy).")
-            TextButton(onClick = { sortColumn = null; descending = false }) { Text("Kolejność serwera") }
-            columns.forEach { column ->
-                Row {
-                    RadioButton(selected = sortColumn == column.id, onClick = { sortColumn = column.id })
-                    Text(column.title, modifier = Modifier.padding(top = 12.dp))
-                }
+            NextcloudSortOptions(columns.map { it.id to it.title }, sortColumn) { selected ->
+                sortColumn = selected
+                if (selected == null) descending = false
             }
             Row {
                 Checkbox(checked = descending, onCheckedChange = { descending = it }, enabled = sortColumn != null)
@@ -233,5 +234,28 @@ internal fun NextcloudTablesPanel(account: NextcloudAccount) {
                 dismissButton = { TextButton(onClick = { deleteRow = null }) { Text("Anuluj") } })
         }
 
+    }
+}
+
+/** A single accessible selection target per sort option, including server order. */
+@Composable
+internal fun NextcloudSortOptions(
+    columns: List<Pair<Long, String>>,
+    selected: Long?,
+    onSelect: (Long?) -> Unit
+) {
+    val options = listOf<Pair<Long?, String>>(null to "Kolejność serwera") + columns
+    Column(Modifier.fillMaxWidth().selectableGroup()) {
+        options.forEach { (id, label) ->
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .selectable(selected = selected == id, role = Role.RadioButton, onClick = { onSelect(id) })
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                RadioButton(selected = selected == id, onClick = null)
+                Text(label, modifier = Modifier.padding(start = 12.dp))
+            }
+        }
     }
 }

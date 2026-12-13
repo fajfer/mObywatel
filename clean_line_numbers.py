@@ -18,6 +18,7 @@ from io import StringIO
 from pathlib import Path
 
 UTF8_BOM = "\ufeff"
+SKIPPED_NUL = "Skipped input containing a NUL byte"
 
 SKIP_DIRS = {".git", "__pycache__", "node_modules", ".venv", "venv", "build", "dist"}
 BINARY_EXTENSIONS = {
@@ -115,7 +116,7 @@ def process_file(file_path: Path, dry_run: bool = True) -> tuple[bool, str]:
         with file_path.open("r", encoding="utf-8", newline="") as source_text:
             original = source_text.read()
         if "\x00" in original:
-            return False, "Skipped input containing a NUL byte"
+            return False, SKIPPED_NUL
         cleaned = remove_line_numbers(original)
         if cleaned == original:
             return False, "No strict sequential line numbering detected"
@@ -181,7 +182,11 @@ def rename_html_files(repo_path: Path, dry_run: bool = True) -> list[tuple[Path,
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog="Both preview and write scan the script's directory, not the current working directory.",
+        allow_abbrev=False,
+    )
     parser.add_argument("--write", action="store_true", help="apply changes (default is preview only)")
     parser.add_argument("--rename", action="store_true", help="also rename *.ext.html files")
     args = parser.parse_args()
@@ -208,6 +213,8 @@ def main() -> int:
             success, message = process_file(path, dry_run=dry_run)
             if success:
                 cleaned += 1
+                print(f"{path.relative_to(repo_path)}: {message}")
+            elif message == SKIPPED_NUL:
                 print(f"{path.relative_to(repo_path)}: {message}")
             elif message.startswith("Error:") or message.startswith("Backup already exists"):
                 errors += 1

@@ -6,6 +6,8 @@ import android.os.Looper
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -97,10 +99,19 @@ class InstalledModelMaintenanceScreenTest {
         composeRule.onNodeWithTag("model-remove-dialog").assertIsDisplayed()
     }
 
-    private fun awaitOperation() {
-        composeRule.waitUntil(10_000) {
-            composeRule.onAllNodesWithTag("model-catalog-list").fetchSemanticsNodes().isNotEmpty() &&
-                composeRule.onAllNodesWithTag("model-remove-dialog").fetchSemanticsNodes().isEmpty()
+    private fun awaitOperation(expectedError: Boolean? = null, disabledRemoval: Boolean = false) {
+        // The list/dialog can be observed before the background registry read
+        // and the corresponding lazy-row semantics have settled. Wait for the
+        // required postcondition, not just for the list container to reappear.
+        // Keep a finite wall-clock bound for the shared, loaded CI emulator.
+        composeRule.waitUntil(30_000) {
+            val listReady = composeRule.onAllNodesWithTag("model-catalog-list").fetchSemanticsNodes().isNotEmpty()
+            val dialogClosed = composeRule.onAllNodesWithTag("model-remove-dialog").fetchSemanticsNodes().isEmpty()
+            val errorVisible = composeRule.onAllNodesWithTag("model-operation-error").fetchSemanticsNodes().isNotEmpty()
+            val removalDisabled = !disabledRemoval || composeRule.onAllNodes(
+                hasTestTag("model-remove:demo:1.0") and isNotEnabled()
+            ).fetchSemanticsNodes().size == 1
+            listReady && dialogClosed && (expectedError == null || errorVisible == expectedError) && removalDisabled
         }
     }
 
@@ -154,7 +165,7 @@ class InstalledModelMaintenanceScreenTest {
         val registryBefore = registryFile.readBytes()
 
         composeRule.onNodeWithTag("model-remove-confirm").performClick()
-        awaitOperation()
+        awaitOperation(expectedError = true, disabledRemoval = true)
 
         composeRule.onNodeWithTag("model-operation-error").assertIsDisplayed()
         composeRule.onNodeWithTag("model-remove:demo:1.0").assertIsNotEnabled()
@@ -182,7 +193,7 @@ class InstalledModelMaintenanceScreenTest {
         failReads.set(true)
 
         composeRule.onNodeWithTag("model-remove-confirm").performClick()
-        awaitOperation()
+        awaitOperation(expectedError = true, disabledRemoval = true)
         composeRule.onNodeWithTag("model-operation-error").assertIsDisplayed()
         composeRule.onNodeWithTag("model-remove:demo:1.0").assertIsNotEnabled()
         assertArrayEquals(registryBefore, registryFile.readBytes())
@@ -190,7 +201,7 @@ class InstalledModelMaintenanceScreenTest {
 
         failReads.set(false)
         composeRule.onNodeWithText("Odśwież").performClick()
-        awaitOperation()
+        awaitOperation(expectedError = false, disabledRemoval = true)
         composeRule.onNodeWithTag("model-remove:demo:1.0").assertIsNotEnabled()
         assertTrue(registry.list().single().active)
     }
@@ -207,7 +218,7 @@ class InstalledModelMaintenanceScreenTest {
         requestRemoval(selected)
 
         composeRule.onNodeWithTag("model-remove-confirm").performClick()
-        awaitOperation()
+        awaitOperation(expectedError = true)
 
         composeRule.onNodeWithTag("model-operation-error").assertIsDisplayed()
         assertArrayEquals(registryBefore, registryFile.readBytes())

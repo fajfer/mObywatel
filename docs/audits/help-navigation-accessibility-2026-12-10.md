@@ -22,6 +22,8 @@ Odniesienia: [Android Developers: semantyka Compose](https://developer.android.c
 
 W tym przebiegu nie uruchomiono Androida, TalkBack ani kompilacji APK.
 
+**Jak kontynuować próby DEMO:** wybierz scenariusz ze [spisu prób](neutral-help-acceptance-index.md), a wynik wpisz do [karty odbioru](neutral-help-accessibility-smoke-checklist.md) wraz z wersją przeglądarki. Odsyłacz „Wróć na początek strony” sprawdza nawigację wewnątrz strony; nawet zaliczona próba nie rozstrzyga H01, czyli powrotu z ekranu Androida.
+
 ## Próba klawiatury i dużego tekstu w DEMO
 
 Otwórz lokalnie [samodzielne demo neutralnej Pomocy](fixtures/neutral-help-accordion.html). Nie potrzebujesz konta ani APK. To próba przeglądarki, nie ekranu Androida.

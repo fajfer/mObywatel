@@ -24,6 +24,17 @@ class MailContactFiltersTest {
         assertTrue(filterMailContacts(source, "", "missing").isEmpty())
     }
 
+    @Test fun matchesAllWordsInAnyOrderAcrossContactFields() {
+        val accented = MailContactCodec.create("Żaneta Łącka", "z@example.org", listOf("Rehabilitacja"))
+        val contacts = source + accented
+        assertEquals(listOf(a), filterMailContacts(contacts, "rodzina anna", null))
+        assertEquals(listOf(accented), filterMailContacts(contacts, "rehabilitacja\u00a0lacka\tzaneta", null))
+        assertEquals(listOf(accented), filterMailContacts(contacts, "example.org zaneta", "Rehabilitacja"))
+        assertTrue(filterMailContacts(contacts, "zaneta brak", null).isEmpty())
+        assertTrue(filterMailContacts(contacts, "zaneta", "Praca").isEmpty())
+        assertSame(contacts, filterMailContacts(contacts, "\u00a0 \t", null))
+    }
+
     @Test fun emptyFiltersReuseOriginalListWithoutModifyingContacts() {
         assertSame(source, filterMailContacts(source, "  ", null))
         assertEquals(listOf(a, b, c, d), source)

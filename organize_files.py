@@ -101,8 +101,9 @@ def organize_files(source_dir: str = ".", output_dir: str = "organized") -> dict
                 f" Files fully copied before failure: {processed}."
             ) from exc
         if target_path.exists() or target_path.is_symlink():
+            target_kind = "directory" if target_path.is_dir() else "file"
             raise FileExistsError(
-                f"Refusing to overwrite existing file: {target_path}"
+                f"Refusing to overwrite existing {target_kind}: {target_path}"
                 f". Files fully copied before failure: {processed}."
             )
 
@@ -123,7 +124,8 @@ def main() -> int:
     arguments = sys.argv[1:]
     if arguments in (["-h"], ["--help"]):
         print(usage)
-        print("Copy files into an organized directory; the default output is 'organized'.")
+        print("Copy files from the current working directory by default.")
+        print("The default output is ./organized in that directory, even with an explicit source.")
         print("Use -- before a path named -h or --help; ./--help also works.")
         return 0
     if arguments[:1] == ["--"]:
