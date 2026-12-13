@@ -103,6 +103,24 @@ class TtsWaveExportTest {
         assertEquals(0, folder.root.listFiles()!!.size)
     }
 
+    @Test fun emptyOrWhitespaceOnlyDocumentDoesNotSynthesizeOrLeavePreview() {
+        val existing = folder.newFile("existing.wav").apply { writeText("fixture") }
+        val requests = mutableListOf<String>()
+        for (text in listOf("", " \t\r\n\u00A0\u2003 ")) {
+            assertThrows(IllegalArgumentException::class.java) {
+                runBlocking {
+                    renderDocument(text, 8) { segment ->
+                        requests += segment
+                        flowOf(first)
+                    }
+                }
+            }
+            assertEquals(emptyList<String>(), requests)
+            assertEquals(listOf(existing), folder.root.listFiles()!!.toList())
+            assertEquals("fixture", existing.readText())
+        }
+    }
+
     @Test fun malformedTrailingUtf16IsRejectedBeforeAnySynthesis() {
         val requests = mutableListOf<String>()
         val prefix = "a".repeat(TtsTextSegmenter.DEFAULT_MAX_CODE_POINTS)
