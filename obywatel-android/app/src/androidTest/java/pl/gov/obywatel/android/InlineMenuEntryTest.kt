@@ -10,6 +10,7 @@ import org.junit.Assert.assertEquals
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import org.junit.Rule
 import org.junit.Test
 
@@ -86,6 +87,29 @@ class InlineMenuEntryTest {
         composeRule.onNodeWithText("Zamknij formularz").performClick()
         composeRule.onNodeWithText("Zamknij formularz").assertDoesNotExist()
         composeRule.runOnIdle { assertEquals(listOf(false), requests) }
+    }
+
+    @Test fun independentlyExpandedRowsRestoreTheirOwnState() {
+        val restoration = StateRestorationTester(composeRule)
+        restoration.setContent {
+            MaterialTheme {
+                Column {
+                    InlineMenuEntry("A", "Opis A", "restore-a") { Text("Treść A") }
+                    InlineMenuEntry("B", "Opis B", "restore-b") { Text("Treść B") }
+                }
+            }
+        }
+        composeRule.onNodeWithTag("restore-a").performClick()
+        composeRule.onNodeWithText("Treść A").assertIsDisplayed()
+        composeRule.onNodeWithText("Treść B").assertDoesNotExist()
+        restoration.emulateSavedInstanceStateRestore()
+        composeRule.onNodeWithText("Treść A").assertIsDisplayed()
+        composeRule.onNodeWithText("Treść B").assertDoesNotExist()
+        composeRule.onNodeWithTag("restore-a").performClick()
+        composeRule.onNodeWithTag("restore-b").performClick()
+        restoration.emulateSavedInstanceStateRestore()
+        composeRule.onNodeWithText("Treść A").assertDoesNotExist()
+        composeRule.onNodeWithText("Treść B").assertIsDisplayed()
     }
 
     @Test fun qrMenuOffersExpandBeforeCreatingOrScanning() {
