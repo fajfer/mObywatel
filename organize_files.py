@@ -50,7 +50,10 @@ def organize_files(source_dir: str = ".", output_dir: str = "organized") -> dict
     if source_path == output_path:
         raise ValueError("Source and output directories must be different.")
 
-    source_entries = sorted(source_path.iterdir())
+    try:
+        source_entries = sorted(source_path.iterdir())
+    except OSError as exc:
+        raise OSError(f"Could not list source directory {source_path}: {exc}") from exc
 
     if output_path.exists() and not output_path.is_dir():
         raise NotADirectoryError(f"Output path is not a directory: {output_path}")
