@@ -80,6 +80,31 @@ class DictationDraftEditorTest {
         field.assertTextContains("Tekst po korekcie")
     }
 
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun editingDraftWhileListeningInvalidatesTheOriginalInsertionAnchor() {
+        val recognized = CompletableDeferred<String>()
+        compose.setContent {
+            MaterialTheme {
+                DictationDraftEditor(unavailable = null) { recognized.await() }
+            }
+        }
+        val field = compose.onNode(hasSetTextAction())
+        field.performTextInput("A stary Z")
+        field.performTextInputSelection(TextRange(2, 7))
+        compose.onNodeWithText("Dyktuj po polsku").performClick()
+        compose.onNodeWithText("Anuluj dyktowanie").assertIsDisplayed()
+
+        field.performTextClearance()
+        field.performTextInput("Nowy tekst")
+        field.performTextInputSelection(TextRange(10))
+        compose.runOnIdle { recognized.complete(" plus") }
+        compose.onNodeWithText("Wstaw tekst").assertIsDisplayed()
+        field.assertTextContains("Nowy tekst")
+        compose.onNodeWithText("Wstaw tekst").performClick()
+        field.assertTextContains("Nowy tekst plus")
+        compose.onNodeWithText("Wstaw tekst").assertDoesNotExist()
+    }
+
     @Test fun serviceFailuresExplainAvailableRecoveryActions() {
         val expected = mapOf(
             SpeechRecognizer.ERROR_RECOGNIZER_BUSY to "Rozpoznawanie mowy jest zajęte. Spróbuj ponownie za chwilę.",
