@@ -20,6 +20,8 @@ python3 "$demo/clean_line_numbers.py"
 
 `Would clean (preview only)` to podgląd, nie zapis. Jeśli wynik podglądu jest zgodny z oczekiwaniem, uruchom `python3 "$demo/clean_line_numbers.py" --write`. Kopia `przyklad.txt.bak` zawiera tekst sprzed czyszczenia. Jeżeli taki plik `.bak` już istnieje, skrypt nie zapisze zmian w odpowiadającym mu pliku; zachowaj kopię i ponów próbę na nowej kopii roboczej. Pomiń `--rename`, jeśli nie chcesz zmieniać nazw plików HTML.
 
+**Przerwany zapis kopii.** Po błędzie zapisu `.bak` może istnieć, choć zawiera tylko część danych. Samo istnienie kopii nie oznacza, że nadaje się ona do odtworzenia pliku. Nie zastępuj nią pliku źródłowego. Jeśli masz niezależną kopię sprzed czyszczenia, porównaj z nią `.bak` bajt po bajcie (np. `cmp -- przyklad.txt.bak niezalezna-kopia.txt`). Do ponownej próby użyj nowej kopii roboczej w osobnym katalogu.
+
 Skrypt rozpoznaje pełną sekwencję od 1, z co najmniej pięcioma wierszami. Nie usuwa dowolnych cyfr z tekstu.
 
 ## Zmiana nazw plików z końcówką `.ext.html`
