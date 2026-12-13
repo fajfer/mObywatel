@@ -121,6 +121,12 @@ class InstalledModelMaintenanceScreenTest {
         requestRemoval(selected)
         composeRule.onNodeWithTag("model-remove-confirm").performClick()
         awaitOperation()
+        // The confirmation dialog can disappear before the asynchronous list refresh is visible.
+        // Wait for the actual removal result, not just for the list container to exist.
+        composeRule.waitUntil(10_000) {
+            composeRule.onAllNodesWithTag("model-remove:demo:1.0").fetchSemanticsNodes().isEmpty() &&
+                composeRule.onAllNodesWithTag("model-remove:demo:2.0").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithTag("model-remove:demo:1.0").assertDoesNotExist()
         assertFalse(File(selected.artifactPath).exists())
         assertArrayEquals(bytes, File(remaining.artifactPath).readBytes())

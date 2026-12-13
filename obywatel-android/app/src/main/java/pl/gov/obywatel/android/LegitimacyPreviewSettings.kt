@@ -2707,6 +2707,8 @@ internal fun UnifiedCredentialCard(
             style = MaterialTheme.typography.bodySmall,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center
         )
+        // Additional localized notice: never replaces either permanent provenance caption.
+        LocalCredentialPreviewNotice()
         LocalPreviewUserCaption(top = false)
         PreviewMotionControls(
             animationEnabled = animationEnabled,
