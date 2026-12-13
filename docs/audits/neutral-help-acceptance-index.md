@@ -5,7 +5,9 @@ SPDX-License-Identifier: CC0-1.0
 
 # Neutralna Pomoc: od czego zacząć próby nawigacji
 
-Otwórz [samodzielne demo Pomocy](fixtures/neutral-help-accordion.html).
+Otwórz lokalną kopię [samodzielnego demo Pomocy](fixtures/neutral-help-accordion.html)
+w przeglądarce. Widok kodu na GitHubie nie nadaje się do sprawdzania klawiatury
+ani dotyku. Zobacz [jak przygotować próbę](neutral-help-local-browser-setup.md).
 Nie potrzebujesz konta, danych użytkownika ani aplikacji. Wybierz próbę
 odpowiadającą objawowi; nie trzeba wykonywać wszystkich naraz.
 Jeśli nie wiesz, od czego zacząć, wybierz pierwszy wiersz.
