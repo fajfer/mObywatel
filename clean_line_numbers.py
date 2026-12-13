@@ -130,8 +130,12 @@ def process_file(file_path: Path, dry_run: bool = True) -> tuple[bool, str]:
 
         fd, temporary_name = tempfile.mkstemp(prefix=f".{file_path.name}.", dir=file_path.parent)
         try:
-            with os.fdopen(fd, "w", encoding="utf-8", newline="") as stream:
-                stream.write(cleaned)
+            # Keep ownership of the descriptor even if fdopen fails.
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8", newline="", closefd=False) as stream:
+                    stream.write(cleaned)
+            finally:
+                os.close(fd)
             shutil.copystat(file_path, temporary_name, follow_symlinks=False)
             os.replace(temporary_name, file_path)
         except Exception:
