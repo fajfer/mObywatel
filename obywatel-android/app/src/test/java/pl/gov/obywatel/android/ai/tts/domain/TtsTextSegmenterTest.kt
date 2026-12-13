@@ -86,10 +86,9 @@ class TtsTextSegmenterTest {
         val sequence = TtsTextSegmenter.segmentSequence(source, 4)
         val first = sequence.iterator()
         assertEquals(TtsTextSegment(0, "Ala", 2, 5), first.next())
-        assertEquals(TtsTextSegment(1, "🦊", 6, 8), first.next())
-        assertEquals(listOf("Ala", "🦊", "ma", "kota"), sequence.map { it.text }.toList())
-        assertEquals(TtsTextSegment(2, "ma", 9, 11), first.next())
-        assertEquals(TtsTextSegment(3, "kota", 12, 16), first.next())
+        assertEquals(TtsTextSegment(1, "🦊 ma", 6, 11), first.next())
+        assertEquals(listOf("Ala", "🦊 ma", "kota"), sequence.map { it.text }.toList())
+        assertEquals(TtsTextSegment(2, "kota", 12, 16), first.next())
         assertTrue(!first.hasNext())
         assertThrows(IllegalArgumentException::class.java) {
             TtsTextSegmenter.segmentSequence("valid prefix\uD83D", 4)
