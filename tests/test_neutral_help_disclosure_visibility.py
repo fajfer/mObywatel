@@ -15,6 +15,7 @@ class ControlVisibility(HTMLParser):
         super().__init__()
         self.parents = []
         self.summary_blockers = []
+        self.fragment_blockers = []
 
     def handle_starttag(self, tag, attrs):
         values = dict(attrs)
@@ -25,6 +26,9 @@ class ControlVisibility(HTMLParser):
         inherited = self.parents[-1][1] if self.parents else False
         if tag == "summary":
             self.summary_blockers.append(blocker or inherited)
+        target = values.get("href") or ""
+        if tag == "a" and target.startswith("#"):
+            self.fragment_blockers.append((target, blocker or inherited))
         if tag not in self.void:
             self.parents.append((tag, blocker or inherited))
 
@@ -45,4 +49,15 @@ class NeutralHelpVisibilityTests(unittest.TestCase):
         self.assertEqual(
             parser.summary_blockers, [False, False],
             "A closed topic may conceal its content, not its disclosure control.",
+        )
+
+    def test_fragment_links_are_not_hidden_by_ancestor_markup(self):
+        root = Path(__file__).resolve().parents[1]
+        source = root / "docs/audits/fixtures/neutral-help-accordion.html"
+        parser = ControlVisibility()
+        parser.feed(source.read_text(encoding="utf-8"))
+        parser.close()
+        self.assertEqual(
+            parser.fragment_blockers, [("#tematy", False), ("#poczatek", False)],
+            "In-page shortcuts must remain exposed, including their wrappers.",
         )

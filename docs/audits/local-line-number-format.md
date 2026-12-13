@@ -1,0 +1,24 @@
+<!--
+SPDX-FileCopyrightText: 2026 mObywatel-2.0 contributors
+SPDX-License-Identifier: CC0-1.0
+-->
+
+# Kiedy podgląd rozpoznaje numerację wierszy
+
+Narzędzie analizuje cały plik, a nie tylko jego początek. W osobnym katalogu
+roboczym uruchom najpierw [podgląd bez zapisu](../LOCAL_LINE_NUMBER_CLEANUP_PL.md).
+
+| Fikcyjny przypadek | Oczekiwany wynik |
+| --- | --- |
+| Wiersze od `1  alfa` do `5  epsilon`, kolejno, z dwiema spacjami po liczbie | Kandydat do czyszczenia. |
+| Tylko wiersze 1–4, albo lista zaczynająca się od 6 | Pominięcie. Potrzeba co najmniej pięciu wierszy od 1. |
+| Pełna lista, a po ostatnim numerze dopisek bez numeru | Pominięcie całego pliku. Narzędzie nie czyści samodzielnie części listy. |
+| Między numerem a treścią jest tylko jedna spacja, np. `3 gamma` | Pominięcie. Separatorem muszą być co najmniej dwa znaki spacji lub tabulacji. |
+| Wiersz zawiera wyłącznie oczekiwany numer, np. `3`, a inne wiersze mają treść | Wiersz może pozostać pusty po usunięciu numeru. Sam zestaw pustych numerowanych wierszy nie wystarcza. |
+
+Dodatkowe wcięcie ponad wspólny odstęp może być częścią tekstu i nie jest
+automatycznie usuwane. Poprawna sekwencja może też być zamierzonym formatem,
+dlatego nie traktuj wyniku podglądu jako polecenia zapisu.
+
+Podstawa: [parser](../../clean_line_numbers.py) i
+[testy fikcyjnych wejść](../../tests/test_clean_line_numbers.py).
