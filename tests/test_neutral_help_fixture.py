@@ -167,3 +167,17 @@ class NeutralHelpFixtureTests(unittest.TestCase):
                     foreground = luminance(colors[component])
                     contrast = (max(foreground, background) + 0.05) / (min(foreground, background) + 0.05)
                     self.assertGreaterEqual(contrast, 4.5)
+
+    def test_link_list_labels_distinguish_both_destinations(self):
+        # Native names must still make sense when read outside surrounding prose.
+        links = re.findall(r"<a\b([^>]*)>([^<]*)</a>", self.html)
+        self.assertEqual(len(links), 2)
+        expected = [
+            ("tematy", "Przejdź do tematów"),
+            ("poczatek", "Wróć na początek strony"),
+        ]
+        for (attrs, label), (target, expected_label) in zip(links, expected, strict=True):
+            with self.subTest(target=target):
+                self.assertIn(f'href="#{target}"', attrs)
+                self.assertNotRegex(attrs, r"\baria-(?:label|labelledby)\b")
+                self.assertEqual(" ".join(label.split()), expected_label)
