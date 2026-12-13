@@ -174,8 +174,11 @@ def main() -> int:
     print("PREVIEW ONLY — no files will be modified" if dry_run else "WRITE MODE — backups will be created")
 
     if args.rename:
-        for old, new in rename_html_files(repo_path, dry_run=dry_run):
+        renames = rename_html_files(repo_path, dry_run=dry_run)
+        for old, new in renames:
             print(f"{old.relative_to(repo_path)} -> {new.relative_to(repo_path)}")
+        rename_status = "candidates" if dry_run else "renamed"
+        print(f"Rename summary: {rename_status}={len(renames)}")
 
     processed = cleaned = errors = 0
     for root, dirs, files in os.walk(repo_path, followlinks=False):
