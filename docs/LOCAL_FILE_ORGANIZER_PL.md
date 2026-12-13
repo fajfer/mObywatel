@@ -10,6 +10,13 @@ SPDX-License-Identifier: CC0-1.0
 wynikowym. Oryginały pozostają w źródle. Użyj osobnego, pustego katalogu
 wynikowego, najlepiej poza katalogiem źródłowym.
 
+Bez argumentów źródłem jest katalog, z którego uruchamiasz polecenie. Jeśli
+podasz tylko źródło, wynik nadal trafi do `./organized` względem katalogu
+uruchomienia, a nie do `organized` we wskazanym źródle. Na przykład uruchomione
+z katalogu repozytorium `python3 organize_files.py /tmp/wejscie` zapisze do
+`./organized` w repozytorium. Podaj oba argumenty, jeśli chcesz jawnie wskazać
+inny katalog wynikowy i uniknąć kolizji z poprzednim przebiegiem.
+
 Z katalogu repozytorium (przykład dla powłoki POSIX i fikcyjnego pliku):
 
 ```sh
@@ -19,6 +26,21 @@ printf 'dane testowe\n' > "$demo/wejscie/notatki__przyklad.txt"
 python3 organize_files.py "$demo/wejscie" "$demo/wynik"
 cmp "$demo/wejscie/notatki__przyklad.txt" "$demo/wynik/notatki/przyklad.txt"
 ```
+
+## Co oznacza licznik „skipped”
+
+Organizator odczytuje tylko wpisy bezpośrednio w katalogu źródłowym.
+Nie schodzi do istniejących folderów w źródle. Pomija foldery, dowiązania
+symboliczne, inne wpisy niebędące zwykłymi plikami oraz nazwy zaczynające
+się od kropki lub podkreślenia.
+
+Jeśli wejście zawiera `notatki__przyklad.txt`, plik `.notatka.txt` oraz
+folder `archiwum` z kilkoma plikami, wynik to `Processed: 1; skipped: 2`.
+Każdy z pominiętych wpisów głównego poziomu liczy się raz, nie według
+liczby plików w środku. Folder `notatki` w wyniku pochodzi z separatora
+`__` w nazwie, nie z kopiowania istniejącego drzewa.
+
+## Wznowienie po błędzie
 
 Powtórne uruchomienie z tym samym katalogiem wynikowym zgłosi kolizję
 i zwróci kod 1, nie nadpisując istniejącego pliku. Błąd zatrzymuje przebieg,
@@ -33,7 +55,7 @@ Przy ponowieniu do nowego katalogu porównaj plik z oryginałem, np. przez
 `cmp`, zanim uznasz kopię za kompletną. Nie zastępuj oryginału plikiem
 z nieudanego przebiegu.
 
-Przed kopiowaniem organizator sprawdza argumenty i katalog źródłowy:
+Przed kopiowaniem organizator sprawdza argumenty oraz ścieżki źródłową i wynikową:
 
 | Komunikat | Kod wyjścia | Co zrobić |
 |---|---:|---|
@@ -41,6 +63,7 @@ Przed kopiowaniem organizator sprawdza argumenty i katalog źródłowy:
 | `Source and output directories must be different.` | 1 | Wskaż inny katalog wynikowy. Dopisek `/.` nie tworzy osobnego katalogu. |
 | `Source directory does not exist:` | 1 | Sprawdź, czy podana ścieżka istnieje i czy nie ma w niej literówki. |
 | `Source path is not a directory:` | 1 | Wskaż katalog zawierający pliki, nie pojedynczy plik. |
+| `Output path is not a directory:` | 1 | Podano istniejący plik jako wynik. Zostaw go bez zmian i wskaż osobny katalog. |
 
 W tych przypadkach organizator nie utworzy katalogu wynikowego i niczego nie skopiuje. To inna
 sytuacja niż kolizja wykryta już w trakcie kopiowania.
