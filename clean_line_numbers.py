@@ -152,13 +152,15 @@ def process_file(file_path: Path, dry_run: bool = True) -> tuple[bool, str]:
 
 
 def rename_html_files(repo_path: Path, dry_run: bool = True) -> list[tuple[Path, Path]]:
-    """Preview or rename *.ext.html files, refusing collisions and symlinks."""
+    """Preview or rename *.ext.html files, refusing collisions and skipping non-regular files."""
     renamed: list[tuple[Path, Path]] = []
     for root, dirs, files in os.walk(repo_path, followlinks=False):
         dirs[:] = [name for name in dirs if name not in SKIP_DIRS]
         for name in files:
             old_path = Path(root) / name
             if old_path.is_symlink() or not name.endswith(".html") or "." not in name[:-5]:
+                continue
+            if not old_path.is_file():
                 continue
             new_path = old_path.with_name(name[:-5])
             if new_path.exists() or new_path.is_symlink():
