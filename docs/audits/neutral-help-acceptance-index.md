@@ -25,6 +25,7 @@ Jeśli nie wiesz, od czego zacząć, wybierz pierwszy wiersz.
 | Zmiana czcionki lub odstępów, bez zmiany szerokości | [Większa domyślna czcionka](neutral-help-default-font-size-acceptance.md) i [większe odstępy tekstu](neutral-help-text-spacing-acceptance.md). |
 | Rozróżnienie otwartego tematu, wskazania myszą i fokusu klawiatury | [Trzy odrębne wskazania](neutral-help-hover-versus-focus-acceptance.md). |
 | Trudność z widocznością fokusu po zmianie ustawień kolorów | [Wymuszone kolory](neutral-help-system-colors-acceptance.md), [preferowany większy kontrast](neutral-help-preferred-contrast-acceptance.md) oraz [zmiana motywu podczas pracy](neutral-help-live-color-scheme-acceptance.md). |
+| Ponowne użycie odsyłacza do tego samego fragmentu przy otwartym temacie | [Już otwarty temat i ponowny Enter](neutral-help-repeated-link-acceptance.md). |
 | Cofanie fokusu bez aktywowania tematów | [Nawigacja Shift+Tab](neutral-help-reverse-focus-acceptance.md). |
 | Powrót z innej strony, nie między fragmentami jednej strony | [Wstecz z innego pliku](neutral-help-return-from-other-page-acceptance.md). |
 | Sprawdzenie ruchu przy przechodzeniu do nagłówka i rozwijaniu tematu | [Nawigacja przy ograniczeniu ruchu](neutral-help-reduced-motion-acceptance.md). |
