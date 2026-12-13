@@ -45,10 +45,12 @@ internal fun rememberPreviewMotionEnvironment(): PreviewMotionEnvironment {
         fun refresh() {
             if (!observing) return
             val allowed = readPreviewMotionAllowed(context)
-            environment = observedPreviewMotionEnvironment(
+            val nextEnvironment = observedPreviewMotionEnvironment(
                 allowed = allowed == true, resumed = true,
                 observationAvailable = registered, readAvailable = allowed != null
             )
+            recordPreviewMotionReadTransition(environment.availability, nextEnvironment.availability)
+            environment = nextEnvironment
         }
         val observer = object : ContentObserver(handler) {
             override fun onChange(selfChange: Boolean) { refresh() }
