@@ -21,3 +21,19 @@ python3 "$demo/clean_line_numbers.py"
 `Would clean (preview only)` to podgląd, nie zapis. Jeśli wynik podglądu jest zgodny z oczekiwaniem, uruchom `python3 "$demo/clean_line_numbers.py" --write`. Kopia `przyklad.txt.bak` zawiera tekst sprzed czyszczenia. Jeżeli taki plik `.bak` już istnieje, skrypt nie zapisze zmian w odpowiadającym mu pliku; zachowaj kopię i ponów próbę na nowej kopii roboczej. Pomiń `--rename`, jeśli nie chcesz zmieniać nazw plików HTML.
 
 Skrypt rozpoznaje pełną sekwencję od 1, z co najmniej pięcioma wierszami. Nie usuwa dowolnych cyfr z tekstu.
+
+## Zmiana nazw plików z końcówką `.ext.html`
+
+Użyj **osobnego katalogu roboczego z kopiami**. Opcja `--rename` dodaje przegląd nazw: przykładowo `notatka.txt.html` może stać się `notatka.txt`, a zwykły `index.html` nie kwalifikuje się do tego kroku. Istniejący plik docelowy jest pomijany, bez nadpisania.
+
+```sh
+demo="$(mktemp -d)"
+cp clean_line_numbers.py "$demo/"
+printf 'Fikcyjna notatka\n' > "$demo/notatka.txt.html"
+printf '<p>Przykład</p>\n' > "$demo/index.html"
+python3 "$demo/clean_line_numbers.py" --rename
+```
+
+Wiersz `notatka.txt.html -> notatka.txt` zapowiada zmianę. Bez `--write` plik pozostaje pod starą nazwą. Po sprawdzeniu podglądu możesz w tej samej kopii wykonać `python3 "$demo/clean_line_numbers.py" --rename --write`.
+
+**Ważne:** to polecenie najpierw zmienia nazwy, a następnie usuwa rozpoznaną numerację z tekstu. Nie jest trybem samej zmiany nazw. Plik `.bak` powstaje przy zapisie zmienionej treści, nie przy samej zmianie nazwy. Zachowaj więc własną kopię plików pod pierwotnymi nazwami.
