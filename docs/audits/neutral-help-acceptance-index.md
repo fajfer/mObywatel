@@ -15,6 +15,11 @@ odpowiadającą objawowi; nie trzeba wykonywać wszystkich naraz.
 | Otwieranie tematów klawiaturą | [Grupowanie tematów](neutral-help-disclosure-compatibility.md) oraz [nawigacja bez stylów autora](neutral-help-no-author-styles-acceptance.md). |
 | Odczyt struktury i treści | [Nagłówki w czytniku ekranu](neutral-help-screen-reader-headings-acceptance.md) oraz [czytanie zwiniętych tematów](neutral-help-reading-collapsed-content-acceptance.md). |
 | Wyszukiwanie i obsługa dotykiem | [Szukanie tekstu w zwiniętym temacie](neutral-help-find-collapsed-content-acceptance.md) oraz [dotknięcie poza samymi literami](neutral-help-touch-targets-acceptance.md). |
+| Wstecz/Dalej, przeładowanie lub druga karta | [Historia odsyłaczy](neutral-help-fragment-history-acceptance.md), [przeładowanie strony](neutral-help-reload-acceptance.md) i [dwie niezależne karty](neutral-help-second-tab-state-acceptance.md). |
+| Zachowanie klawiszy Enter, Spacja lub Esc | [Klawiaturowe rozwijanie tematów](neutral-help-disclosure-keyboard-acceptance.md) oraz [próba Esc](neutral-help-escape-key-acceptance.md). |
+| Odczyt i aktywacja nazw odsyłaczy przez czytnik | [Lista odsyłaczy w czytniku ekranu](neutral-help-screen-reader-links-acceptance.md). |
+| Po obrocie ekranu lub w wąskim widoku | [Zmiana orientacji](neutral-help-rotation-acceptance.md) oraz [czytelność przy 320 pikselach CSS](neutral-help-reflow-acceptance.md). |
+| Trudność z rozpoznaniem fokusu lub stanu otwarcia | [Próba w wymuszonych kolorach](neutral-help-system-colors-acceptance.md) oraz [zmiana motywu podczas pracy](neutral-help-live-color-scheme-acceptance.md). |
 
 Zapisz wersję przeglądarki, rodzaj wejścia (klawiatura, dotyk lub czytnik),
 stan tematów przed i po próbie oraz miejsce fokusu. Przesunięcie strony
