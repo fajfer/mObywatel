@@ -18,9 +18,14 @@ SPDX-License-Identifier: CC0-1.0
   body { font: 1.125rem/1.55 system-ui, sans-serif; margin: auto; padding: 1rem; max-width: 42rem; color: var(--ink); background: var(--surface); }
   a { color: var(--link); }
   main > a { display: inline-block; box-sizing: border-box; min-block-size: 2.75rem; max-inline-size: 100%; padding-block: .4rem; }
+  main > p, main > section > p { overflow-wrap: anywhere; }
   summary { cursor: pointer; min-block-size: 3rem; padding: .5rem; box-sizing: border-box; }
+  @media (max-width: 360px) {
+    body { padding-inline: .75rem; }
+  }
   details { margin-block: .6rem; border: 1px solid currentColor; border-radius: .25rem; }
   details > p { margin: .25rem .75rem .75rem; }
+  details[open] > summary { font-weight: 600; }
   summary, details > p, a { overflow-wrap: anywhere; }
   main :is(h1, h2)[id] { scroll-margin-block-start: 1rem; }
   main :is(h1, h2):target { text-decoration: underline; text-underline-offset: .18em; }

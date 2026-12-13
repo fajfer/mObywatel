@@ -35,3 +35,23 @@ Przy `Ran 0 tests` popraw filtr; samo `OK` bez wykonanego testu nie
 rozstrzyga problemu. Gdy pojedyncza próba przejdzie, uruchom ponownie całą
 jej grupę z tabeli, żeby sprawdzić, czy poprawka nie wpłynęła na inne
 próby. Wynik jednego testu i wynik całej grupy zapisz oddzielnie.
+
+## Pełny wynik bez ukrywania błędu
+
+Uruchom ten przykład w osobnej powłoce lub zapisz jako skrypt. Zachowa pełny
+log z nazwami testów, komunikatami i kodem zakończenia. Nie zastępuj ostatniej
+części potokiem do `tail`: w zwykłej powłoce kod potoku może wtedy pochodzić
+z `tail`, a nie z testów.
+
+```sh
+log=$(mktemp) || exit 1
+python3 -m unittest discover -s tests -p 'test_neutral_help_offline.py' -v >"$log" 2>&1
+status=$?
+cat "$log"
+printf 'Kod zakończenia testów: %s\nLog: %s\n' "$status" "$log"
+exit "$status"
+```
+
+W raporcie podaj nazwę pierwszego niezaliczonego testu i jego komunikat.
+Nie traktuj niezerowego kodu jako zaliczenia, nawet jeśli część prób przeszła.
+Po sprawdzeniu usuń plik tymczasowy wskazany przez `Log:`.
