@@ -21,8 +21,10 @@ class OrganizerExistingTargetDirectoryTests(unittest.TestCase):
             existing = occupied / "previous.txt"
             existing.write_bytes(b"earlier synthetic result")
 
-            with self.assertRaisesRegex(FileExistsError, "Refusing to overwrite existing file"):
+            with self.assertRaises(FileExistsError) as error:
                 organize_files(str(source), str(output))
+            self.assertIn(f"Refusing to overwrite existing directory: {occupied.resolve()}", str(error.exception))
+            self.assertIn("Files fully copied before failure: 0.", str(error.exception))
 
             self.assertEqual(list(occupied.iterdir()), [existing])
             self.assertEqual(existing.read_bytes(), b"earlier synthetic result")
