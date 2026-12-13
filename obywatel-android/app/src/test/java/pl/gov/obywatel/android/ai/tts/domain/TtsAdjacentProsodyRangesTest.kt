@@ -16,6 +16,18 @@ class TtsAdjacentProsodyRangesTest {
         assertEquals(segments.first().outputEndUtf16, segments.last().outputStartUtf16)
     }
 
+    @Test fun terminalPunctuationClustersStayWithTheClause() {
+        val text = "Czy to działa?! Następne zdanie!! Naprawdę??"
+        val plan = TtsPolishTextNormalizer.normalize(text).prosodyPlan
+        assertEquals(listOf("Czy to działa?!", "Następne zdanie!!", "Naprawdę??"), plan.segments.map { it.text })
+        assertEquals(listOf(420, 340, 420), plan.segments.map { it.pauseAfterMs })
+        assertEquals(TtsProsodyStyle.QUESTION_RISING, plan.segments.first().style)
+        assertEquals(TtsProsodyStyle.NEUTRAL, plan.segments.last().style)
+        plan.segments.forEach { segment ->
+            assertEquals(segment.text, text.substring(segment.sourceStartUtf16, segment.sourceEndUtf16))
+        }
+    }
+
     @Test fun overlappingRangesStillFail() {
         val first = TtsProsodySegment(0, "AB", 0, 2, 0, 2, TtsSpeechRate.NORMAL,
             TtsPitchRange.MID, TtsProsodyStyle.NEUTRAL, 0, emptyList())
