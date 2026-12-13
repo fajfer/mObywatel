@@ -13,6 +13,7 @@ import argparse
 import os
 import re
 import shutil
+import sys
 import tempfile
 from io import StringIO
 from pathlib import Path
@@ -196,7 +197,14 @@ def main() -> int:
     print("PREVIEW ONLY — no files will be modified" if dry_run else "WRITE MODE — backups will be created")
 
     if args.rename:
-        renames = rename_html_files(repo_path, dry_run=dry_run)
+        try:
+            renames = rename_html_files(repo_path, dry_run=dry_run)
+        except OSError as error:
+            print(f"Error: rename pass stopped: {error}", file=sys.stderr)
+            if not dry_run:
+                print("Earlier renames may already have completed; numbered content was not processed.",
+                      file=sys.stderr)
+            return 1
         for old, new in renames:
             print(f"{old.relative_to(repo_path)} -> {new.relative_to(repo_path)}")
         rename_status = "candidates" if dry_run else "renamed"

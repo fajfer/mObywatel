@@ -6,6 +6,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
@@ -71,6 +72,6 @@ class AiReadingPlanPreviewTest {
         composeRule.waitUntil(10_000) {
             composeRule.onAllNodesWithText("Tekst po normalizacji").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("Pierwszy tekst kolejna część").assertIsDisplayed()
+        composeRule.onNode(hasText("Pierwszy tekst kolejna część") and !hasSetTextAction()).assertIsDisplayed()
     }
 }
