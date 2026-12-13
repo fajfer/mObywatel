@@ -55,3 +55,13 @@ Wykonaj osobno trzy krótkie próby w tej samej przeglądarce i zapisz jej wersj
 | Ponowne wczytanie po rozwinięciu tematu | Zapisz stan obu tematów i pozycję fokusu. Powtórz przy wąskim oknie, aby sprawdzić dostępność kontrolek niezależnie od tego, który stan przywróciła przeglądarka. |
 
 Demo nie zapisuje wyboru tematu w ustawieniach aplikacji. Wynik przywrócenia widoku w historii jest obserwacją danej przeglądarki, nie potwierdzeniem działania zapisu stanu w Androidzie.
+
+## Wymuszone kolory: obrys fokusu a cel odsyłacza
+
+Próbę wykonaj na [lokalnym DEMO](fixtures/neutral-help-accordion.html), bez konta i bez uruchamiania aplikacji.
+
+1. Włącz systemowy motyw kontrastowy lub emulację `forced-colors: active` w narzędziach przeglądarki. Zapisz metodę, przeglądarkę i wersję. Jasny lub ciemny motyw bez wymuszonych kolorów nie zastępuje tej próby.
+2. Użyj **Tab**, a następnie **Enter** na „Przejdź do tematów”. Naciśnij **Tab** ponownie. Sprawdź, czy obrys jest widoczny na kontrolce, która faktycznie ma fokus, oraz czy podkreślenie celu odsyłacza nie wygląda jak drugi obrys fokusu.
+3. Przejdź przez oba tematy i odsyłacz powrotny w obu kierunkach. Powtórz przy powiększeniu **200%**. Zapisz, przy jakiej kontrolce obrys zanika, zlewa się z tłem albo jest ucięty. Nie zgłaszaj zaliczenia kontroli, jeśli tryb nie był aktywny.
+
+[Specyfikacja W3C: tryb wymuszonych kolorów](https://www.w3.org/TR/css-color-adjust-1/#forced-colors-mode). Tę instrukcję sprawdzono z kodem demo, ale próby w przeglądarce nie wykonano.
