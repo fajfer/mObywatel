@@ -90,6 +90,30 @@ class TtsPolishProsodyAnalyzerTest {
     }
 
     @Test
+    fun logicalLineBreaksHaveEquivalentPausesAndPreserveSourceOffsets() {
+        for (ending in listOf("\n", "\r", "\r\n")) {
+            for (count in 1..2) {
+                for (first in listOf("Pierwszy wiersz", "Pierwszy wiersz.")) {
+                    val second = "Drugi wiersz."
+                    val separator = ending.repeat(count)
+                    val source = first + separator + second
+                    val normalized = TtsPolishTextNormalizer.normalize(source)
+                    val segments = normalized.prosodyPlan.segments
+                    assertEquals(source, normalized.text)
+                    assertEquals(listOf(first, second), segments.map { it.text })
+                    assertEquals(if (count == 1) 360 else 620, segments.first().pauseAfterMs)
+                    assertEquals(first.length, segments.first().sourceEndUtf16)
+                    assertEquals(first.length + separator.length, segments.last().sourceStartUtf16)
+                    segments.forEach { segment ->
+                        assertEquals(segment.text, source.substring(segment.sourceStartUtf16, segment.sourceEndUtf16))
+                        assertEquals(segment.text, normalized.text.substring(segment.outputStartUtf16, segment.outputEndUtf16))
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     fun importantMedicalAndSafetyPhrasesAreSlowerAndEnunciated() {
         val plan = TtsProsodyAnalyzer.analyze(
             TtsPolishTextNormalizer.normalize("Uwaga: należy sprawdzić dawkę przed podaniem."),

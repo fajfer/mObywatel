@@ -227,18 +227,16 @@ object TtsProsodyAnalyzer {
                 }
                 '.' -> {
                     if (isSentencePeriod(text, index)) {
-                        val pause = when {
-                            text.getOrNull(index + 1) == '\n' && text.getOrNull(index + 2) == '\n' -> 620
-                            text.getOrNull(index + 1) == '\n' || text.getOrNull(index + 1) == '\r' -> 360
-                            else -> 320
+                        val pause = when (countLineBreaks(text, index + 1)) {
+                            0 -> 320
+                            1 -> 360
+                            else -> 620
                         }
                         return Boundary(index + 1, pause)
                     }
                 }
                 '\n', '\r' -> {
-                    val next = skipLineBreaks(text, index)
-                    val blankLine = next - index >= 2
-                    return Boundary(index, if (blankLine) 620 else 360)
+                    return Boundary(index, if (countLineBreaks(text, index) >= 2) 620 else 360)
                 }
             }
             index++
@@ -267,10 +265,23 @@ object TtsProsodyAnalyzer {
         return true
     }
 
-    private fun skipLineBreaks(text: String, index: Int): Int {
+    // CRLF is one logical line break, not an empty line. Preserve the
+    // original UTF-16 indices; only the pause classification changes.
+    private fun countLineBreaks(text: String, index: Int): Int {
         var cursor = index
-        while (cursor < text.length && (text[cursor] == '\n' || text[cursor] == '\r')) cursor++
-        return cursor
+        var count = 0
+        while (cursor < text.length) {
+            when (text[cursor]) {
+                '\r' -> {
+                    cursor++
+                    if (text.getOrNull(cursor) == '\n') cursor++
+                }
+                '\n' -> cursor++
+                else -> break
+            }
+            count++
+        }
+        return count
     }
 
     private fun isYesNoQuestion(phrase: String): Boolean =
