@@ -79,6 +79,12 @@ ale nie cofa kopii utworzonych wcześniej w tej samej próbie. Jeżeli źródło
 jest nadal dostępne, najprościej ponowić próbę do nowego pustego katalogu.
 Zachowaj poprzedni wynik do czasu porównania plików.
 
+Komunikat `Could not list source directory` oznacza, że organizator nie
+mógł odczytać listy plików we wskazanym źródle. Sprawdź podaną ścieżkę i
+czy katalog daje się otworzyć. Narzędzie jeszcze nie utworzyło katalogu
+wynikowego ani nie zaczęło kopiować. Zobacz
+[test błędu odczytu źródła](../tests/test_organizer_source_listing_failure.py).
+
 Komunikat `Could not prepare output directory` dotyczy głównego katalogu
 wyniku: kopiowanie jeszcze się nie rozpoczęło. `Could not prepare
 destination directory` dotyczy podfolderu potrzebnego już w trakcie
