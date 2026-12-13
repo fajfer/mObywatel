@@ -282,6 +282,7 @@ class OrganizeFilesTests(unittest.TestCase):
         )
         self.assertEqual(first_try.returncode, 1)
         self.assertIn("Refusing to overwrite existing file", first_try.stderr)
+        self.assertIn("Files fully copied before failure: 1.", first_try.stderr)
         partial = self.output / "01" / "pierwszy.txt"
         self.assertTrue(partial.is_file(), "the earlier copy must remain after the later collision")
         self.assertEqual(partial.read_bytes(), b"first\r\n")
