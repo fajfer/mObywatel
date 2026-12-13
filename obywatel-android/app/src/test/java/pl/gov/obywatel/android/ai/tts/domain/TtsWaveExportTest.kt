@@ -103,6 +103,21 @@ class TtsWaveExportTest {
         assertEquals(0, folder.root.listFiles()!!.size)
     }
 
+    @Test fun malformedTrailingUtf16IsRejectedBeforeAnySynthesis() {
+        val requests = mutableListOf<String>()
+        val prefix = "a".repeat(TtsTextSegmenter.DEFAULT_MAX_CODE_POINTS)
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                renderDocument(prefix + " \uD83D", 8) { segment ->
+                    requests += segment
+                    flowOf(first)
+                }
+            }
+        }
+        assertEquals(emptyList<String>(), requests)
+        assertEquals(0, folder.root.listFiles()!!.size)
+    }
+
     @Test fun invalidStreamsLeaveNoPartialPreviewAndPreserveExistingFiles() {
         val existing = folder.newFile("existing.wav").apply { writeText("fixture") }
         for (invalid in listOf(first.copy(sequence = 7), first.copy(sequence = 9),

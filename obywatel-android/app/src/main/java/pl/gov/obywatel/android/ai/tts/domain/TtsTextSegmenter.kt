@@ -36,44 +36,48 @@ object TtsTextSegmenter {
     fun segment(
         source: String,
         maxCodePoints: Int = DEFAULT_MAX_CODE_POINTS
-    ): List<TtsTextSegment> {
+    ): List<TtsTextSegment> = segmentSequence(source, maxCodePoints).toList()
+
+    /** Validate the entire source before yielding any text, then retain only the current slice. */
+    fun segmentSequence(
+        source: String,
+        maxCodePoints: Int = DEFAULT_MAX_CODE_POINTS
+    ): Sequence<TtsTextSegment> {
         require(maxCodePoints > 0) { "Maksymalna długość segmentu musi być dodatnia." }
         validateUtf16(source)
+        return sequence {
+            var index = 0
+            var cursor = 0
+            while (cursor < source.length) {
+                cursor = skipWhitespace(source, cursor)
+                if (cursor >= source.length) break
 
-        if (source.isEmpty()) return emptyList()
+                val start = cursor
+                var end = advanceCodePoints(source, start, maxCodePoints)
 
-        val result = ArrayList<TtsTextSegment>()
-        var cursor = 0
-        while (cursor < source.length) {
-            cursor = skipWhitespace(source, cursor)
-            if (cursor >= source.length) break
+                if (end < source.length && !isWhitespace(source.codePointAt(end))) {
+                    val whitespaceBoundary = findPreviousWhitespace(source, start, end)
+                    if (whitespaceBoundary >= 0) end = whitespaceBoundary
+                }
 
-            val start = cursor
-            var end = advanceCodePoints(source, start, maxCodePoints)
+                // Omit trailing separators without losing any non-whitespace source characters.
+                while (end > start) {
+                    val previous = source.offsetByCodePoints(end, -1)
+                    if (!isWhitespace(source.codePointAt(previous))) break
+                    end = previous
+                }
 
-            if (end < source.length && !isWhitespace(source.codePointAt(end))) {
-                val whitespaceBoundary = findPreviousWhitespace(source, start, end)
-                if (whitespaceBoundary >= 0) end = whitespaceBoundary
+                // start is non-whitespace and maxCodePoints is positive, so end must advance.
+                check(end > start) { "Segmenter nie przesunął pozycji źródłowej." }
+                yield(TtsTextSegment(
+                    index = index++,
+                    text = source.substring(start, end),
+                    sourceStartUtf16 = start,
+                    sourceEndUtf16 = end
+                ))
+                cursor = end
             }
-
-            // Omit trailing separators without losing any non-whitespace source characters.
-            while (end > start) {
-                val previous = source.offsetByCodePoints(end, -1)
-                if (!isWhitespace(source.codePointAt(previous))) break
-                end = previous
-            }
-
-            // start is non-whitespace and maxCodePoints is positive, so end must advance.
-            check(end > start) { "Segmenter nie przesunął pozycji źródłowej." }
-            result += TtsTextSegment(
-                index = result.size,
-                text = source.substring(start, end),
-                sourceStartUtf16 = start,
-                sourceEndUtf16 = end
-            )
-            cursor = end
         }
-        return result
     }
 
     private fun advanceCodePoints(source: String, start: Int, count: Int): Int {
