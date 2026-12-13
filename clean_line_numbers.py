@@ -47,39 +47,37 @@ def _numbered_prefixes(content: str) -> tuple[list[str], list[int | None], int] 
     # Read the same physical line boundaries as a text file opened with
     # newline="". Other Unicode separators can be ordinary line content.
     # A leading UTF-8 signature is not part of the numeric gutter.
-    with StringIO(content.removeprefix(UTF8_BOM), newline="") as stream:
-        lines = list(stream)
-    if len(lines) < 5:
-        return None
-
+    lines: list[str] = []
     number_ends: list[int | None] = []
     prefix_width: int | None = None
-    for expected, line in enumerate(lines, start=1):
-        body = line.rstrip("\r\n")
-        match = PREFIX_RE.match(body)
-        if match:
-            number, separator, text = match.groups()
-            try:
-                matches_expected = int(number) == expected
-            except ValueError:
-                # Excessively long decimal strings are not line-number prefixes.
-                return None
-            if not matches_expected or len(separator) < 2:
-                return None
-            # A whitespace-only numbered row cannot tell us the gutter width.
-            if text:
-                width = len(separator)
-                prefix_width = width if prefix_width is None else min(prefix_width, width)
-            number_ends.append(match.end(1))
-            continue
-        if body == str(expected):
-            number_ends.append(None)
-            continue
-        return None
+    with StringIO(content.removeprefix(UTF8_BOM), newline="") as stream:
+        for expected, line in enumerate(stream, start=1):
+            lines.append(line)
+            body = line.rstrip("\r\n")
+            match = PREFIX_RE.match(body)
+            if match:
+                number, separator, text = match.groups()
+                try:
+                    matches_expected = int(number) == expected
+                except ValueError:
+                    # Excessively long decimal strings are not line-number prefixes.
+                    return None
+                if not matches_expected or len(separator) < 2:
+                    return None
+                # A whitespace-only numbered row cannot tell us the gutter width.
+                if text:
+                    width = len(separator)
+                    prefix_width = width if prefix_width is None else min(prefix_width, width)
+                number_ends.append(match.end(1))
+                continue
+            if body == str(expected):
+                number_ends.append(None)
+                continue
+            return None
 
     # Blank numbered lines have no separator. At least one nonblank line is
     # required to infer the gutter; the five-line minimum above limits false positives.
-    if prefix_width is None:
+    if len(lines) < 5 or prefix_width is None:
         return None
     return lines, number_ends, prefix_width
 

@@ -112,6 +112,15 @@ class CleanLineNumbersTests(unittest.TestCase):
             backup.write_text(numbered("a", "b", "c", "d", "e"), encoding="utf-8")
             self.assertFalse(is_text_file(backup))
 
+    def test_stops_reading_at_first_unnumbered_line(self):
+        def rows():
+            yield "ordinary fixture header\n"
+            self.fail("continued scanning after a definite mismatch")
+
+        with patch("clean_line_numbers.StringIO") as stream_type:
+            stream_type.return_value.__enter__.return_value = rows()
+            self.assertFalse(has_line_numbers("ordinary fixture header\n"))
+
     def test_requires_at_least_five_lines(self):
         source = numbered("a", "b", "c", "d")
         self.assertFalse(has_line_numbers(source))
