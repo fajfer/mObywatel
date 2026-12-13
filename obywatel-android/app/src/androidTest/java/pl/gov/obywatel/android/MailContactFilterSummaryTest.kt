@@ -36,4 +36,27 @@ class MailContactFilterSummaryTest {
         composeRule.onNodeWithText("2 z 2 kontaktów").assertIsDisplayed()
         composeRule.onNodeWithText("Wyczyść filtry").assertDoesNotExist()
     }
+
+    @Test fun listFeedbackDistinguishesLoadingFailureEmptyAndFilteredResults() {
+        val snapshot = mutableStateOf(MailContactSnapshot.LOADING)
+        val total = mutableStateOf(0)
+        val matching = mutableStateOf(0)
+        composeRule.setContent {
+            MaterialTheme {
+                MailContactListFeedback(snapshot.value, total.value, matching.value)
+            }
+        }
+        composeRule.onNodeWithText("Wczytywanie książki adresowej…").assertIsDisplayed()
+        composeRule.onNodeWithText("Brak kontaktów pasujących do filtra.").assertDoesNotExist()
+        composeRule.onNodeWithText("Książka adresowa jest pusta.").assertDoesNotExist()
+        composeRule.runOnIdle { snapshot.value = MailContactSnapshot.FAILED }
+        composeRule.onNodeWithText("Brak potwierdzonej listy kontaktów.").assertIsDisplayed()
+        composeRule.runOnIdle { snapshot.value = MailContactSnapshot.READY }
+        composeRule.onNodeWithText("Książka adresowa jest pusta.").assertIsDisplayed()
+        composeRule.runOnIdle { total.value = 2 }
+        composeRule.onNodeWithText("Brak kontaktów pasujących do filtra.").assertIsDisplayed()
+        composeRule.onNodeWithText("Książka adresowa jest pusta.").assertDoesNotExist()
+        composeRule.runOnIdle { matching.value = 1 }
+        composeRule.onNodeWithText("Brak kontaktów pasujących do filtra.").assertDoesNotExist()
+    }
 }
