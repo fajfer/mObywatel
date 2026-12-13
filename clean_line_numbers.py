@@ -112,6 +112,8 @@ def process_file(file_path: Path, dry_run: bool = True) -> tuple[bool, str]:
             return False, "Refusing to process non-regular file or symlink"
         with file_path.open("r", encoding="utf-8", newline="") as source_text:
             original = source_text.read()
+        if "\x00" in original:
+            return False, "Skipped input containing a NUL byte"
         cleaned = remove_line_numbers(original)
         if cleaned == original:
             return False, "No strict sequential line numbering detected"
