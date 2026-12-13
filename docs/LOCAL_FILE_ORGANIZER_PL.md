@@ -74,6 +74,14 @@ ale nie cofa kopii utworzonych wcześniej w tej samej próbie. Jeżeli źródło
 jest nadal dostępne, najprościej ponowić próbę do nowego pustego katalogu.
 Zachowaj poprzedni wynik do czasu porównania plików.
 
+Komunikat `Could not prepare output directory` dotyczy głównego katalogu
+wyniku: kopiowanie jeszcze się nie rozpoczęło. `Could not prepare
+destination directory` dotyczy podfolderu potrzebnego już w trakcie
+kopiowania. Drugi komunikat wskazuje podfolder, plik źródłowy, przyczynę
+i liczbę zakończonych kopii. Wcześniejsze kopie pozostają w wyniku;
+wskazany plik nie dotarł do etapu kopiowania. Zobacz
+[test przerwania przy tworzeniu podfolderu](../tests/test_organizer_nested_mkdir_failure.py).
+
 Komunikat `Could not copy` wskazuje plik, przy którym nastąpił błąd.
 Jego ścieżka docelowa może już istnieć, choć zapis był niepełny.
 Licznik `Files fully copied before failure` nie obejmuje tego pliku.
