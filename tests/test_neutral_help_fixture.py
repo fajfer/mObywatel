@@ -90,8 +90,8 @@ class NeutralHelpFixtureTests(unittest.TestCase):
         self.assertIsNotNone(heading)
         first_details = self.html.index("<details", heading.end())
         hint = self.html[heading.end():first_details]
-        self.assertEqual(re.findall(r"<kbd>([^<]+)</kbd>", hint), ["Tab", "Enter"])
-        self.assertIn("spację", hint)
+        self.assertEqual(re.findall(r"<kbd>([^<]+)</kbd>", hint), ["Tab", "Shift+Tab", "Enter", "Spacja"])
+        self.assertIn("do poprzedniej", hint)
         self.assertIn("zamyka poprzedni", hint)
 
     def test_mobile_viewport_does_not_limit_zoom(self):
