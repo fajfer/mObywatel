@@ -24,5 +24,14 @@ dlatego nie traktuj wyniku podglądu jako polecenia zapisu. Jeśli odstęp tylko
 wygląda jak zwykła spacja, sprawdź go w edytorze pokazującym znaki niewidoczne.
 Nie zamieniaj wszystkich spacji w oryginale, aby wymusić dopasowanie.
 
+## Zmienne uzupełnianie zerami
+
+Jeśli cały wykaz jest kolejny, szerokość numeru może się zmieniać:
+`0001`, …, `0009`, `10`, `000011`. W sprawdzonym przykładzie wspólny
+odstęp ma trzy spacje. Po `10` jest ich pięć, więc dwie pozostają
+w treści przed `005 items`. W następnym wierszu `+12` również zostaje:
+plus jest częścią treści po numerze `000011`, a nie częścią numeracji.
+Zobacz [test zmiennej szerokości](../../tests/test_clean_line_numbers_mixed_prefix_width.py).
+
 Podstawa: [parser](../../clean_line_numbers.py) i
 [testy fikcyjnych wejść](../../tests/test_clean_line_numbers.py).
