@@ -30,6 +30,19 @@ class PreviewReducedMotionControlsTest {
         composeRule.onNodeWithText("Podgląd bez czujnika ruchu").assertDoesNotExist()
     }
 
+    @Test fun blockedMotionOffersHelpWithoutEnablingMotion() {
+        var calls = 0
+        composeRule.setContent {
+            MaterialTheme { PreviewMotionControls(false, false, { calls++ }, motionAllowed = false) }
+        }
+        composeRule.onNodeWithText("Dlaczego animacja jest niedostępna?").assertIsEnabled().performClick()
+        composeRule.onNodeWithText("Ograniczenia animacji").assertIsDisplayed()
+        composeRule.onNodeWithText("Zamknij").performClick()
+        composeRule.onNodeWithText("Ograniczenia animacji").assertDoesNotExist()
+        composeRule.onNodeWithText("Animuj").assertIsNotEnabled()
+        composeRule.runOnIdle { assertEquals(0, calls) }
+    }
+
     @Test fun restoringPreferenceRestoresControlWithoutClaimingActiveMotion() {
         val allowed = mutableStateOf(false)
         composeRule.setContent {
