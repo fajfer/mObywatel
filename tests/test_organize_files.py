@@ -151,6 +151,37 @@ class OrganizeFilesTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.output / "synthetic.txt").read_text(encoding="utf-8"), "data")
 
+    def test_cli_end_of_options_treats_help_as_a_directory(self):
+        script = Path(__file__).resolve().parents[1] / "organize_files.py"
+        for name in ("-h", "--help"):
+            with self.subTest(name=name):
+                literal = self.source / name
+                literal.mkdir()
+                (literal / "group__fixture.txt").write_bytes(b"synthetic file")
+                result = subprocess.run(
+                    [sys.executable, str(script), "--", name, str(self.output / name)],
+                    cwd=self.source, capture_output=True, text=True, timeout=10,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("Processed: 1", result.stdout)
+                self.assertEqual(
+                    (self.output / name / "group" / "fixture.txt").read_bytes(),
+                    b"synthetic file",
+                )
+
+    def test_cli_rejects_a_bare_end_of_options_before_copying(self):
+        source_file = self.source / "fixture.txt"
+        source_file.write_bytes(b"untouched")
+        script = Path(__file__).resolve().parents[1] / "organize_files.py"
+        result = subprocess.run(
+            [sys.executable, str(script), "--"], cwd=self.source,
+            capture_output=True, text=True, timeout=10,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("Usage:", result.stderr)
+        self.assertFalse((self.source / "organized").exists())
+        self.assertEqual(source_file.read_bytes(), b"untouched")
+
     def test_cli_rejects_an_extra_argument_before_copying(self):
         source_file = self.source / "fixture.txt"
         source_file.write_bytes(b"untouched")

@@ -107,18 +107,24 @@ def organize_files(source_dir: str = ".", output_dir: str = "organized") -> dict
 
 
 def main() -> int:
-    usage = "Usage: organize_files.py [source_dir] [output_dir]"
-    if sys.argv[1:] in (["-h"], ["--help"]):
+    usage = "Usage: organize_files.py [--] [source_dir] [output_dir]"
+    arguments = sys.argv[1:]
+    if arguments in (["-h"], ["--help"]):
         print(usage)
         print("Copy files into an organized directory; the default output is 'organized'.")
-        print("For a directory literally named --help, use ./--help.")
+        print("Use -- before a path named -h or --help; ./--help also works.")
         return 0
-    if len(sys.argv) > 3:
+    if arguments[:1] == ["--"]:
+        if len(arguments) == 1:
+            print(usage, file=sys.stderr)
+            return 2
+        arguments = arguments[1:]
+    if len(arguments) > 2:
         print(usage, file=sys.stderr)
         return 2
 
-    source_dir = sys.argv[1] if len(sys.argv) > 1 else "."
-    output_dir = sys.argv[2] if len(sys.argv) > 2 else "organized"
+    source_dir = arguments[0] if len(arguments) > 0 else "."
+    output_dir = arguments[1] if len(arguments) > 1 else "organized"
     try:
         result = organize_files(source_dir, output_dir)
     except (OSError, ValueError) as exc:
