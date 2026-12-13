@@ -66,6 +66,43 @@ class TtsWaveExportTest {
         }
     }
 
+    @Test fun byteBudgetAppliesAcrossSegmentsAndStopsBeforeThirdSegment() {
+        val paragraph = "a".repeat(TtsTextSegmenter.DEFAULT_MAX_CODE_POINTS)
+        val second = "b".repeat(TtsTextSegmenter.DEFAULT_MAX_CODE_POINTS)
+        val requests = mutableListOf<String>()
+        val existing = folder.newFile("existing.wav").apply { writeText("fixture") }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                renderDocument("$paragraph $second koniec", 7) { segment ->
+                    requests += segment
+                    flowOf(first)
+                }
+            }
+        }
+        assertEquals(listOf(paragraph, second), requests)
+        assertEquals(listOf(existing), folder.root.listFiles()!!.toList())
+        assertEquals("fixture", existing.readText())
+    }
+
+    @Test fun cancellationDuringSecondSegmentStopsSynthesisAndRemovesPartialFile() {
+        val paragraph = "a".repeat(TtsTextSegmenter.DEFAULT_MAX_CODE_POINTS)
+        val second = "b".repeat(TtsTextSegmenter.DEFAULT_MAX_CODE_POINTS)
+        val requests = mutableListOf<String>()
+        assertThrows(CancellationException::class.java) {
+            runBlocking {
+                renderDocument("$paragraph $second koniec", 16) { segment ->
+                    requests += segment
+                    if (segment == second) flow {
+                        emit(first)
+                        throw CancellationException("fixture")
+                    } else flowOf(first)
+                }
+            }
+        }
+        assertEquals(listOf(paragraph, second), requests)
+        assertEquals(0, folder.root.listFiles()!!.size)
+    }
+
     @Test fun invalidStreamsLeaveNoPartialPreviewAndPreserveExistingFiles() {
         val existing = folder.newFile("existing.wav").apply { writeText("fixture") }
         for (invalid in listOf(first.copy(sequence = 7), first.copy(sequence = 9),
