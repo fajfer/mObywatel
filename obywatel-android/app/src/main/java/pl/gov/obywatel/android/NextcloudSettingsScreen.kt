@@ -12,6 +12,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -65,7 +68,7 @@ internal fun NextcloudSettingsScreen(embedded: Boolean = false, onBack: () -> Un
         if (!embedded) TextButton(onClick = { back() }, enabled = !busy) { Text("‹ Powrót") }
         Text("Ustawienia serwera Nextcloud", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         if (!loaded || busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodyMedium)
+        NextcloudOperationStatus(status)
         CollapsibleGraphicSettingsSection("Połączenie z własnym serwerem") {
             if (module != null) Text("Zwiń moduł przed zmianą połączenia.") else {
                     OutlinedTextField(server, { if (it.length <= 2048) server = it }, label = { Text("Adres HTTPS Nextcloud") },
@@ -175,5 +178,14 @@ internal fun NextcloudSettingsScreen(embedded: Boolean = false, onBack: () -> Un
                 }
             }
         }
+    }
+}
+
+/** Announce completed operations and failures without interrupting ongoing speech. */
+@Composable
+internal fun NextcloudOperationStatus(status: String) {
+    if (status.isNotBlank()) {
+        Text(status, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.bodyMedium)
     }
 }
