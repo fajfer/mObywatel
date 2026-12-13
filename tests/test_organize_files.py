@@ -221,6 +221,7 @@ class OrganizeFilesTests(unittest.TestCase):
         self.output.mkdir()
         blocker = self.output / "folder"
         blocker.write_bytes(b"existing file")
+        (self.source / "earlier.txt").write_bytes(b"completed copy")
         source_file = self.source / "folder__child__fixture.txt"
         source_file.write_bytes(b"source")
         script = Path(__file__).resolve().parents[1] / "organize_files.py"
@@ -233,10 +234,14 @@ class OrganizeFilesTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("A file blocks creation of the destination directory:", result.stderr)
         self.assertIn(str(self.output / "folder" / "child"), result.stderr)
+        self.assertIn("Source file: 'folder__child__fixture.txt'", result.stderr)
+        self.assertIn("Files fully copied before failure: 1.", result.stderr)
         self.assertNotIn("Processed:", result.stdout)
         self.assertEqual(blocker.read_bytes(), b"existing file")
         self.assertEqual(source_file.read_bytes(), b"source")
-        self.assertEqual(list(self.output.iterdir()), [blocker])
+        earlier_copy = self.output / "earlier.txt"
+        self.assertEqual(earlier_copy.read_bytes(), b"completed copy")
+        self.assertEqual(set(self.output.iterdir()), {blocker, earlier_copy})
 
     def test_cli_refuses_existing_destination_and_keeps_both_files(self):
         source_file = self.source / "fixture.txt"

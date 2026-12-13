@@ -83,6 +83,8 @@ def organize_files(source_dir: str = ".", output_dir: str = "organized") -> dict
         except (FileExistsError, NotADirectoryError) as exc:
             raise NotADirectoryError(
                 f"A file blocks creation of the destination directory: {target_path.parent}"
+                f". Source file: {source_file.name!r}."
+                f" Files fully copied before failure: {processed}."
             ) from exc
         if target_path.exists() or target_path.is_symlink():
             raise FileExistsError(f"Refusing to overwrite existing file: {target_path}")
