@@ -156,6 +156,9 @@ def rename_html_files(repo_path: Path, dry_run: bool = True) -> list[tuple[Path,
     renamed: list[tuple[Path, Path]] = []
     for root, dirs, files in os.walk(repo_path, followlinks=False):
         dirs[:] = [name for name in dirs if name not in SKIP_DIRS]
+        # Plan from the original filenames so preview and write agree even if
+        # applying one rename frees another candidate's destination.
+        planned = []
         for name in files:
             old_path = Path(root) / name
             if old_path.is_symlink() or not name.endswith(".html") or "." not in name[:-5]:
@@ -165,7 +168,11 @@ def rename_html_files(repo_path: Path, dry_run: bool = True) -> list[tuple[Path,
             new_path = old_path.with_name(name[:-5])
             if new_path.exists() or new_path.is_symlink():
                 continue
+            planned.append((old_path, new_path))
+        for old_path, new_path in planned:
             if not dry_run:
+                if new_path.exists() or new_path.is_symlink():
+                    continue
                 old_path.rename(new_path)
             renamed.append((old_path, new_path))
     return renamed
