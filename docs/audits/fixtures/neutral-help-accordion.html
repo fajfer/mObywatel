@@ -11,6 +11,10 @@ SPDX-License-Identifier: CC0-1.0
   @media (hover: hover) {
     summary:hover { text-decoration: underline; text-underline-offset: .15em; }
   }
+  @media (prefers-contrast: more) {
+    main details { border-width: 2px; }
+    main :focus-visible { outline-width: 4px; }
+  }
   :root { color-scheme: light dark; --surface: #ffffff; --ink: #17212e; --link: #0849a3; }
   @media (prefers-color-scheme: dark) {
     :root { --surface: #111827; --ink: #f3f4f6; --link: #93c5fd; }
