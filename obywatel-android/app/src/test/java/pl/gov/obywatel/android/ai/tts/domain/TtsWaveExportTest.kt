@@ -23,14 +23,17 @@ class TtsWaveExportTest {
         renderDocument("Próba", budget) { chunks }
     }
 
-    private suspend fun renderDocument(text: String, budget: Int, audio: (String) -> Flow<TtsPcmChunk>): File {
+    private suspend fun renderDocument(
+        text: String, budget: Int, cacheDirectory: File = folder.root,
+        audio: (String) -> Flow<TtsPcmChunk>
+    ): File {
         val engine = object : TtsEngine {
             override val engineId = "synthetic"
             override suspend fun load(voice: TtsVoiceDescriptor): TtsLoadResult = error("unused")
             override fun synthesize(text: String, options: TtsOptions) = audio(text)
             override suspend fun release() = Unit
         }
-        return engine.renderWavePreview(text, TtsOptions(), folder.root, budget)
+        return engine.renderWavePreview(text, TtsOptions(), cacheDirectory, budget)
     }
 
     @Test fun exactBudgetProducesAnInterleavedLittleEndianStereoWave() {
@@ -149,5 +152,23 @@ class TtsWaveExportTest {
         }
         assertEquals(listOf(existing), folder.root.listFiles()!!.toList())
         assertEquals("fixture", existing.readText())
+    }
+
+    @Test fun invalidInputIsRejectedBeforeOpeningAnyTemporaryFile() {
+        val nonDirectory = folder.newFile("not-a-directory").apply { writeText("fixture") }
+        val requests = mutableListOf<String>()
+        for (text in listOf("", " \t\r\n", "Tekst \uD83D")) {
+            assertThrows(IllegalArgumentException::class.java) {
+                runBlocking {
+                    renderDocument(text, 8, cacheDirectory = nonDirectory) { segment ->
+                        requests += segment
+                        flowOf(first)
+                    }
+                }
+            }
+        }
+        assertEquals(emptyList<String>(), requests)
+        assertEquals(listOf(nonDirectory), folder.root.listFiles()!!.toList())
+        assertEquals("fixture", nonDirectory.readText())
     }
 }
