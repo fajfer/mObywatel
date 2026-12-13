@@ -45,3 +45,20 @@ internal fun recordPreviewMotionObserverRegistration(registered: Boolean, log: D
         if (registered) DiagnosticOutcome.OK else DiagnosticOutcome.ERROR,
         error = if (registered) null else DiagnosticError.CONFIGURATION)
 }
+
+/** Report read failure and recovery once per transition; no setting values or identifiers. */
+internal fun recordPreviewMotionReadTransition(
+    previous: PreviewMotionAvailability,
+    current: PreviewMotionAvailability,
+    log: DiagnosticBuffer = AppDiagnostics.log
+) {
+    if (previous == current || current == PreviewMotionAvailability.NOT_RESUMED) return
+    val failed = current == PreviewMotionAvailability.READ_UNAVAILABLE
+    if (!failed && previous != PreviewMotionAvailability.READ_UNAVAILABLE) return
+    log.record(
+        if (failed) DiagnosticLevel.ERROR else DiagnosticLevel.DEBUG,
+        DiagnosticComponent.APP, DiagnosticProtocol.NONE, DiagnosticStage.APPLICATION,
+        if (failed) DiagnosticOutcome.ERROR else DiagnosticOutcome.OK,
+        error = if (failed) DiagnosticError.CONFIGURATION else null
+    )
+}
