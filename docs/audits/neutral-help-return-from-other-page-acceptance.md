@@ -15,7 +15,12 @@ Nie używaj serwisu zewnętrznego ani nowej karty przy przejściu między plikam
 2. Naciśnij **Wstecz** raz. Sprawdź powrót do adresu makiety z końcówką
    `#tematy`. Zanotuj osobno stan tematu A, przewinięcie, fokus i wynik
    pierwszego naciśnięcia Tab.
-3. Niezależnie od tego, czy przeglądarka odtworzyła stan tematu, przejdź
+3. Użyj **Dalej** raz. Sprawdź, czy przeglądarka wróciła do drugiego pliku,
+   a nie jedynie zmieniła końcówkę adresu makiety. Następnie użyj **Wstecz**
+   raz i sprawdź, czy ponownie wraca adres makiety z `#tematy`. Zapisz te
+   dwa wyniki osobno. Jeśli **Dalej** jest niedostępne, zapisz to zamiast
+   otwierać drugi plik ponownie z paska adresu.
+4. Niezależnie od tego, czy przeglądarka odtworzyła stan tematu, przejdź
    do odsyłacza **Wróć na początek strony** i użyj Enter. Sprawdź
    końcówkę `#poczatek` i dostępność nawigacji klawiaturą.
 
