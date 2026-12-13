@@ -66,6 +66,11 @@ Każdy z pominiętych wpisów głównego poziomu liczy się raz, nie według
 liczby plików w środku. Folder `notatki` w wyniku pochodzi z separatora
 `__` w nazwie, nie z kopiowania istniejącego drzewa.
 
+### Puste źródło a pusty plik
+
+- Pusty katalog źródłowy daje `Processed: 0; skipped: 0`. Przebieg kończy się powodzeniem i przygotowuje wskazany katalog wynikowy, nawet jeśli jeszcze nie istnieje. Zobacz [test pustego źródła](../tests/test_organizer_empty_source_new_output.py).
+- Zwykły plik o rozmiarze 0 bajtów, o ile nie jest wykluczony przez reguły nazw, jest kopiowany i zwiększa `Processed`, a nie `skipped`. Zobacz [test pustego pliku](../tests/test_organizer_empty_file.py).
+
 ## Wznowienie po błędzie
 
 Powtórne uruchomienie z tym samym katalogiem wynikowym zgłosi kolizję
