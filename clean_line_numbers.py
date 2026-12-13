@@ -158,11 +158,11 @@ def rename_html_files(repo_path: Path, dry_run: bool = True) -> list[tuple[Path,
     """Preview or rename *.ext.html files, refusing collisions and skipping non-regular files."""
     renamed: list[tuple[Path, Path]] = []
     for root, dirs, files in os.walk(repo_path, followlinks=False):
-        dirs[:] = [name for name in dirs if name not in SKIP_DIRS]
+        dirs[:] = sorted(name for name in dirs if name not in SKIP_DIRS)
         # Plan from the original filenames so preview and write agree even if
         # applying one rename frees another candidate's destination.
         planned = []
-        for name in files:
+        for name in sorted(files):
             old_path = Path(root) / name
             if old_path.is_symlink() or not name.endswith(".html") or "." not in name[:-5]:
                 continue
