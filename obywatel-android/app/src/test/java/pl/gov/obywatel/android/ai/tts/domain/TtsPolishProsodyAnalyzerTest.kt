@@ -148,6 +148,33 @@ class TtsPolishProsodyAnalyzerTest {
     }
 
     @Test
+    fun paddedLineBreaksPreserveStructuralPausesAndExcludeLayoutWhitespace() {
+        for (first in listOf("Pierwsza część", "Pierwsza część.", "Czy to działa?")) {
+            for (ending in listOf("\n", "\r", "\r\n")) {
+                for (count in 1..2) {
+                    val separator = " \t" + List(count) { ending }.joinToString(" \t") + "\t "
+                    val second = "Druga część"
+                    val source = first + separator + second + " \t"
+                    val normalized = TtsPolishTextNormalizer.normalize(source)
+                    val segments = normalized.prosodyPlan.segments
+                    assertEquals(source, normalized.text)
+                    assertEquals(listOf(first, second), segments.map { it.text })
+                    val expected = if (count == 2) 620 else if (first.endsWith("?")) 420 else 360
+                    assertEquals(expected, segments.first().pauseAfterMs)
+                    assertEquals(first.length, segments.first().sourceEndUtf16)
+                    assertEquals(first.length + separator.length, segments.last().sourceStartUtf16)
+                    segments.forEach { segment ->
+                        assertEquals(segment.text, normalized.text.substring(segment.outputStartUtf16, segment.outputEndUtf16))
+                        assertEquals(segment.text, source.substring(segment.sourceStartUtf16, segment.sourceEndUtf16))
+                    }
+                }
+            }
+        }
+        val singleLine = TtsPolishTextNormalizer.normalize("Pierwsza część. \tDruga część.")
+        assertEquals(320, singleLine.prosodyPlan.segments.first().pauseAfterMs)
+    }
+
+    @Test
     fun importantMedicalAndSafetyPhrasesAreSlowerAndEnunciated() {
         val plan = TtsProsodyAnalyzer.analyze(
             TtsPolishTextNormalizer.normalize("Uwaga: należy sprawdzić dawkę przed podaniem."),
