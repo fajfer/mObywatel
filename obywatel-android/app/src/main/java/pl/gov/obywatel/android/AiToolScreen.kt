@@ -10,6 +10,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import pl.gov.obywatel.android.ai.speech.dictation.LocalDictationPanel
@@ -75,6 +78,15 @@ internal fun AiToolScreen(tool: AiToolEntry, onBack: () -> Unit, embedded: Boole
                 AssistantHandoffPanel(recipient = tool.title)
             }
         }
-        if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall)
+        AiToolOperationStatus(status)
+    }
+}
+
+/** Exposes status changes without interrupting ongoing accessibility speech. */
+@Composable
+internal fun AiToolOperationStatus(status: String) {
+    if (status.isNotBlank()) {
+        Text(status, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.bodySmall)
     }
 }
