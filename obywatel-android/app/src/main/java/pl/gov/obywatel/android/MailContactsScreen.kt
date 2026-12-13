@@ -16,6 +16,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import ezvcard.VCardVersion
@@ -207,7 +210,8 @@ internal fun MailContactsScreen(account: MailAccountConfig, onBack: () -> Unit,
             if (duplicate != null) OutlinedButton(onClick = { merge = duplicate }, enabled = !busy) { Text("Scal duplikat") }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall)
+        if (status.isNotBlank()) Text(status, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.bodySmall)
         conflictCopies.firstOrNull()?.let { copy ->
             Text("Niezapisane zmiany kontaktu: " + copy.name + " (" + conflictCopies.size + ")")
             Text("Możesz zachować osobną kopię lokalną, bez nadpisywania serwera.", style = MaterialTheme.typography.bodySmall)
@@ -219,7 +223,11 @@ internal fun MailContactsScreen(account: MailAccountConfig, onBack: () -> Unit,
             TextButton(onClick = { conflictCopies = conflictCopies.filterNot { it.id == copy.id } },
                 enabled = !busy) { Text("Odrzuć tę kopię") }
         }
-        Text("${filteredContacts.size} z ${contacts.size} kontaktów", style = MaterialTheme.typography.labelMedium)
+        MailContactFilterSummary(filteredContacts.size, contacts.size, query.isNotEmpty() || activeGroup != null) {
+            query = ""
+            selectedGroup = null
+            groupMenu = false
+        }
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (filteredContacts.isEmpty()) item { Text("Brak kontaktów pasujących do filtra.") }
             items(filteredContacts, key = { it.id }) { contact ->
@@ -352,5 +360,14 @@ internal fun MailContactsScreen(account: MailAccountConfig, onBack: () -> Unit,
         AlertDialog(onDismissRequest = { qr = null }, title = { Text("Wizytówka — QR") },
             text = { Image(bitmap.asImageBitmap(), contentDescription = "Kod QR wizytówki", modifier = Modifier.fillMaxWidth()) },
             confirmButton = { TextButton(onClick = { qr = null }) { Text("Zamknij") } })
+    }
+}
+
+/** Reset the local search and group selection together without touching the stored contacts. */
+@Composable
+internal fun MailContactFilterSummary(matching: Int, total: Int, hasFilters: Boolean, onClear: () -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        Text("${matching} z ${total} kontaktów", style = MaterialTheme.typography.labelMedium)
+        if (hasFilters) TextButton(onClick = onClear) { Text("Wyczyść filtry") }
     }
 }
