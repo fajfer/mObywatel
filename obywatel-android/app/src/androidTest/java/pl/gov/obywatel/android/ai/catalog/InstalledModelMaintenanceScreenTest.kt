@@ -6,14 +6,13 @@ import android.os.Looper
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.isNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToKey
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
 import org.junit.Assert.*
@@ -108,10 +107,13 @@ class InstalledModelMaintenanceScreenTest {
             val listReady = composeRule.onAllNodesWithTag("model-catalog-list").fetchSemanticsNodes().isNotEmpty()
             val dialogClosed = composeRule.onAllNodesWithTag("model-remove-dialog").fetchSemanticsNodes().isEmpty()
             val errorVisible = composeRule.onAllNodesWithTag("model-operation-error").fetchSemanticsNodes().isNotEmpty()
-            val removalDisabled = !disabledRemoval || composeRule.onAllNodes(
-                hasTestTag("model-remove:demo:1.0") and isNotEnabled()
-            ).fetchSemanticsNodes().size == 1
-            listReady && dialogClosed && (expectedError == null || errorVisible == expectedError) && removalDisabled
+            listReady && dialogClosed && (expectedError == null || errorVisible == expectedError)
+        }
+        if (disabledRemoval) {
+            // LazyColumn only exposes composed rows. Explicitly bring the
+            // required keyed row into view before checking its disabled state.
+            composeRule.onNodeWithTag("model-catalog-list").performScrollToKey("installed:demo:1.0")
+            composeRule.onNodeWithTag("model-remove:demo:1.0").assertIsNotEnabled()
         }
     }
 
