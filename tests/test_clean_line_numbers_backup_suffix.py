@@ -10,8 +10,25 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from clean_line_numbers import process_file
+
 
 class BackupSuffixTests(unittest.TestCase):
+    def test_direct_processing_preserves_backup_files_in_both_modes(self):
+        original = b"1  alpha\n2  beta\n3  gamma\n4  delta\n5  epsilon\n"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in ("notes.txt.bak", "notes.txt.BAK", "notes.txt.BaK"):
+                path = root / name
+                path.write_bytes(original)
+                for dry_run in (True, False):
+                    with self.subTest(name=name, dry_run=dry_run):
+                        changed, message = process_file(path, dry_run=dry_run)
+                        self.assertFalse(changed, message)
+                        self.assertIn("backup", message.lower())
+                        self.assertEqual(path.read_bytes(), original)
+                        self.assertFalse(path.with_name(name + ".bak").exists())
+
     def test_write_ignores_backup_names_regardless_of_extension_case(self):
         source = b"1  item A\n2  item B\n3  item C\n4  item D\n5  item E\n"
         script = Path(__file__).resolve().parents[1] / "clean_line_numbers.py"
