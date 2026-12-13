@@ -6,6 +6,7 @@ import java.io.InputStream
 import java.io.ByteArrayOutputStream
 
 internal const val MAX_ATTACHMENT_BYTES = 16 * 1024 * 1024
+internal class MailAttachmentLimitExceeded : IllegalArgumentException("Załącznik przekracza limit rozmiaru.")
 internal data class MailAttachmentEntry(val id: String, val name: String, val size: Int)
 internal data class OutgoingMailAttachment(val name: String, val bytes: ByteArray, val mimeType: String = "application/octet-stream")
 
@@ -35,11 +36,11 @@ internal fun readMailBytes(input: InputStream, limit: Int): ByteArray {
             // Some document providers return zero from a bulk read; force progress or EOF.
             val next = input.read()
             if (next < 0) break
-            require(out.size() < limit) { "Załącznik przekracza limit rozmiaru." }
+            if (out.size() >= limit) throw MailAttachmentLimitExceeded()
             out.write(next)
             continue
         }
-        require(n <= limit - out.size()) { "Załącznik przekracza limit rozmiaru." }
+        if (n > limit - out.size()) throw MailAttachmentLimitExceeded()
         out.write(buffer, 0, n)
     }
     return out.toByteArray()

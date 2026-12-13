@@ -56,7 +56,10 @@ internal fun unreadDiagnosticCount(state: DiagnosticState): Int =
     }
 
 @Composable
-internal fun DiagnosticNotificationFeed(log: DiagnosticBuffer = AppDiagnostics.log) {
+internal fun DiagnosticNotificationFeed(
+    log: DiagnosticBuffer = AppDiagnostics.log,
+    onOpenModule: ((DiagnosticModuleDestination) -> Unit)? = null
+) {
     val state by log.state.collectAsState()
     if (!developerDiagnosticsEnabled(state.level)) return
     val clipboard = LocalClipboardManager.current
@@ -66,6 +69,7 @@ internal fun DiagnosticNotificationFeed(log: DiagnosticBuffer = AppDiagnostics.l
     var outcome by remember { mutableStateOf<DiagnosticOutcome?>(null) }
     var unreadOnly by remember { mutableStateOf(false) }
     var limit by remember { mutableIntStateOf(30) }
+    var groupByOperation by remember { mutableStateOf(false) }
     var advanced by remember { mutableStateOf(false) }
     var protocol by remember { mutableStateOf<DiagnosticProtocol?>(null) }
     var stage by remember { mutableStateOf<DiagnosticStage?>(null) }
@@ -84,7 +88,7 @@ internal fun DiagnosticNotificationFeed(log: DiagnosticBuffer = AppDiagnostics.l
     Column(Modifier.fillMaxWidth().testTag("developer-notification-feed"),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Powiadomienia diagnostyczne", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text("Tryb programisty — DEBUG i ERROR, wszystkie moduły. Osobny bufor do ${state.notificationCapacity} komunikatów DEBUG/ERROR bieżącej sesji, także z pracy w tle w głównym procesie. VERBOSE nie wypiera tych komunikatów. Restart procesu usuwa historię.",
+        Text("Tryb programisty — DEBUG i ERROR, wszystkie moduły. Osobny bufor do ${state.notificationCapacity} komunikatów DEBUG/ERROR bieżącej sesji, także z pracy w tle w głównym procesie. VERBOSE nie wypiera tych komunikatów. Restart procesu usuwa bieżący bufor; opcjonalna szyfrowana historia jest dostępna osobno w ustawieniach diagnostyki.",
             style = MaterialTheme.typography.bodySmall)
         Text("DEBUG: ${entries.count { it.level == DiagnosticLevel.DEBUG }} · ERROR: ${entries.count { it.level == DiagnosticLevel.ERROR }}",
             style = MaterialTheme.typography.bodySmall)
@@ -139,18 +143,43 @@ internal fun DiagnosticNotificationFeed(log: DiagnosticBuffer = AppDiagnostics.l
         OutlinedButton(enabled = allNotifications.isNotEmpty(), modifier = Modifier.fillMaxWidth(), onClick = {
             clipboard.setText(AnnotatedString(diagnosticReport(allNotifications.asReversed())))
         }) { Text("Kopiuj wszystkie DEBUG i ERROR (${allNotifications.size})") }
+        DiagnosticExportPanel(visible, allNotifications, state.evictedEvents, state.evictedNotificationEvents)
+        DiagnosticRepeatedErrorPanel(visible)
+        DiagnosticObservationPanel(state)
         if (visible.isEmpty()) Text("Brak powiadomień diagnostycznych.")
-        visible.take(limit).forEach { event ->
-            key(event.sequence) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Checkbox(checked = groupByOperation, onCheckedChange = { groupByOperation = it },
+                modifier = Modifier.testTag("notification-group-operation"))
+            Text("Grupuj widoczne komunikaty według operacji")
+        }
+        val groups = remember(visible, limit, groupByOperation) {
+            groupDiagnosticNotifications(visible.take(limit), groupByOperation)
+        }
+        groups.forEach { group ->
+            key(group.events.first().sequence) {
                 Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                     Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("${event.level} · ${event.component.name} · ${event.stage.name}",
-                            fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium,
-                            color = if (event.level == DiagnosticLevel.ERROR) MaterialTheme.colorScheme.error
-                            else MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (event.level != DiagnosticLevel.VERBOSE && event.sequence > state.acknowledgedNotificationSequence)
-                            Text("Nowe", style = MaterialTheme.typography.labelSmall)
-                        Text(event.reportLine(), style = MaterialTheme.typography.bodySmall)
+                        group.operationId?.let {
+                            Text("Operacja $it · ${group.events.size} zdarzeń",
+                                fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                        }
+                        group.events.forEachIndexed { index, event ->
+                            if (index > 0) HorizontalDivider()
+                            Text("${event.level} · ${event.component.name} · ${event.stage.name}",
+                                fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium,
+                                color = if (event.level == DiagnosticLevel.ERROR) MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (event.level != DiagnosticLevel.VERBOSE && event.sequence > state.acknowledgedNotificationSequence)
+                                Text("Nowe", style = MaterialTheme.typography.labelSmall)
+                            Text(diagnosticLocalDisplayLine(event), style = MaterialTheme.typography.bodySmall)
+                            if (event.outcome == DiagnosticOutcome.ERROR) {
+                                Text(diagnosticRemediationHint(event.error), style = MaterialTheme.typography.bodySmall)
+                            }
+                            val destination = diagnosticModuleDestination(event.component)
+                            if (destination != null && onOpenModule != null) {
+                                TextButton(onClick = { onOpenModule(destination) }) { Text(destination.label) }
+                            }
+                        }
                     }
                 }
             }

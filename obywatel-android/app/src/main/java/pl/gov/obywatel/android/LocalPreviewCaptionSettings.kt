@@ -13,8 +13,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
-internal const val DEFAULT_PREVIEW_TOP_CAPTION = "WZÓR • Podgląd oświadczenia — treść podana przez oświadczającego, nie przez organ"
-internal const val DEFAULT_PREVIEW_BOTTOM_CAPTION = DocumentProvenance.LOCAL_PREVIEW_NOTICE
+// Compact captions retain explicit non-official origin and lack of identity/authority verification.
+// The full DocumentProvenance notice remains unchanged for other document presentations.
+internal const val DEFAULT_PREVIEW_TOP_CAPTION = "WZÓR NIEURZĘDOWY — niewydany przez organ"
+internal const val DEFAULT_PREVIEW_BOTTOM_CAPTION = "Oświadczenie własne lub organizacyjne. Nie potwierdza tożsamości ani uprawnień."
 internal const val MAX_PREVIEW_CAPTION_LENGTH = 160
 
 internal data class LocalPreviewCaptions(
@@ -36,7 +38,10 @@ internal fun supplementalPreviewCaption(value: String, default: String): String?
 /** Upgrade only the old exact placeholder defaults, never a custom caption. */
 internal fun upgradePreviewCaption(value: String?, top: Boolean): String {
     val default = if (top) DEFAULT_PREVIEW_TOP_CAPTION else DEFAULT_PREVIEW_BOTTOM_CAPTION
-    val legacy = if (top) setOf("WZÓR*", "WZÓR • Podgląd lokalny — nie potwierdza autentyczności") else setOf("Dokument nieurzędowy*", "Dokument obywatelski*", "Dokument obywatelski", "Dokument nieurzędowy — nie potwierdza tożsamości ani uprawnień.")
+    val legacy = if (top) setOf("WZÓR*", "WZÓR • Podgląd lokalny — nie potwierdza autentyczności",
+        "WZÓR • Podgląd oświadczenia — treść podana przez oświadczającego, nie przez organ")
+    else setOf("Dokument nieurzędowy*", "Dokument obywatelski*", "Dokument obywatelski",
+        "Dokument nieurzędowy — nie potwierdza tożsamości ani uprawnień.", DocumentProvenance.LOCAL_PREVIEW_NOTICE)
     return if (value == null || value in legacy) default else cleanPreviewCaption(value)
 }
 

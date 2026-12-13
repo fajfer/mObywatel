@@ -14,42 +14,27 @@ internal fun <T : Any> diagnoseMailSettingsPreflight(
     log: DiagnosticBuffer = AppDiagnostics.log,
     prepare: () -> T?
 ): T? {
-    val port = when {
-        outgoing -> account.smtpPort.toIntOrNull()
-        account.imapHost.isNotBlank() -> account.imapPort.toIntOrNull()
-        else -> account.pop3Port.toIntOrNull()
-    }
-    val protocol = when {
-        outgoing && account.smtpStartTls -> DiagnosticProtocol.SMTP_STARTTLS
-        outgoing -> DiagnosticProtocol.SMTP_TLS
-        account.imapHost.isBlank() -> DiagnosticProtocol.POP3_TLS
-        port == 143 -> DiagnosticProtocol.IMAP_STARTTLS
-        else -> DiagnosticProtocol.IMAP_TLS
-    }
-    val auth = when {
-        outgoing -> smtpDiagnosticAuth(account.smtpPasswordMode)
-        account.imapHost.isBlank() -> DiagnosticAuth.POP_DEFAULT
-        else -> imapDiagnosticAuth(account.imapPasswordMode)
-    }
+    val (protocol, auth, port) = mailDiagnosticEndpoint(account, outgoing)
+    val operation = DiagnosticOperationIds.next()
     val start = System.nanoTime()
     fun elapsed() = ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(0)
     val stage = DiagnosticStage.APPLICATION
     log.record(DiagnosticLevel.VERBOSE, DiagnosticComponent.MAIL, protocol, stage,
-        DiagnosticOutcome.START, auth, port)
+        DiagnosticOutcome.START, auth, port, operationId = operation)
     return try {
         val result = prepare()
         log.record(if (result == null) DiagnosticLevel.ERROR else DiagnosticLevel.DEBUG,
             DiagnosticComponent.MAIL, protocol, stage,
             if (result == null) DiagnosticOutcome.ERROR else DiagnosticOutcome.OK,
-            auth, port, elapsed(), if (result == null) DiagnosticError.CONFIGURATION else null)
+            auth, port, elapsed(), if (result == null) DiagnosticError.CONFIGURATION else null, operationId = operation)
         result
     } catch (cancelled: CancellationException) {
         log.record(DiagnosticLevel.DEBUG, DiagnosticComponent.MAIL, protocol, stage,
-            DiagnosticOutcome.CANCELLED, auth, port, elapsed())
+            DiagnosticOutcome.CANCELLED, auth, port, elapsed(), operationId = operation)
         throw cancelled
     } catch (failure: Exception) {
         log.record(DiagnosticLevel.ERROR, DiagnosticComponent.MAIL, protocol, stage,
-            DiagnosticOutcome.ERROR, auth, port, elapsed(), diagnosticError(failure))
+            DiagnosticOutcome.ERROR, auth, port, elapsed(), diagnosticError(failure), operationId = operation)
         throw failure
     }
 }
@@ -74,14 +59,7 @@ internal fun selectMailPasswordWithDiagnostics(
         account.address.isNotBlank() -> MailLoginSource.ACCOUNT_ADDRESS
         else -> MailLoginSource.MISSING
     }
-    val protocol = when {
-        outgoing && account.smtpStartTls -> DiagnosticProtocol.SMTP_STARTTLS
-        outgoing -> DiagnosticProtocol.SMTP_TLS
-        account.imapHost.isBlank() -> DiagnosticProtocol.POP3_TLS
-        account.imapPort.toIntOrNull() == 143 -> DiagnosticProtocol.IMAP_STARTTLS
-        else -> DiagnosticProtocol.IMAP_TLS
-    }
-    val port = (if (outgoing) account.smtpPort else if (account.imapHost.isBlank()) account.pop3Port else account.imapPort).toIntOrNull()
+    val (protocol, _, port) = mailDiagnosticEndpoint(account, outgoing)
     val password = selectedMailPassword(entered, saved)
     val source = when {
         entered.isNotEmpty() -> MailPasswordSource.ENTERED

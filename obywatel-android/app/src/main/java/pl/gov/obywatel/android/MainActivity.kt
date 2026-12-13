@@ -14,6 +14,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.graphics.graphicsLayer
 import android.hardware.Sensor
@@ -624,6 +625,8 @@ private fun ApplicationEntryFlow(onAppearanceChange: (ApplicationAppearance) -> 
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        val launchTiming = DiagnosticUiTiming(DiagnosticStage.APP_ACTIVITY_COMPOSITION)
+        launchTiming.begin()
         super.onCreate(savedInstanceState)
         // All routes share this window and may render personal information.
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
@@ -641,6 +644,7 @@ class MainActivity : ComponentActivity() {
         window.setBackgroundDrawableResource(R.drawable.splash_screen)
         ApplicationAppearanceStore.applyLauncherIcon(this, ApplicationAppearanceStore.load(this).launcherIcon)
         setContent {
+            SideEffect { launchTiming.complete() }
             var appearance by remember { mutableStateOf(ApplicationAppearanceStore.load(this@MainActivity)) }
             ObywatelTheme(themeMode = appearance.theme) {
                 CompositionLocalProvider(LocalApplicationAppearance provides appearance) {
@@ -1191,6 +1195,8 @@ private fun HomeScreen(onAppearanceChange: (ApplicationAppearance) -> Unit) {
     var defaultDocumentIcon by remember(context) { mutableStateOf(loadDefaultDocumentIcon(context)) }
     var documentIconOverrides by remember(context) { mutableStateOf(loadDocumentIconOverrides(context)) }
     var selectedTab by remember { mutableIntStateOf(0) }
+    val tabTiming = remember { DiagnosticUiTiming(DiagnosticStage.APP_TAB_COMPOSITION) }
+    SideEffect { tabTiming.complete() }
     var activeService by remember { mutableStateOf<String?>(null) }
     var showAssistantPopup by remember { mutableStateOf(false) }
     var showDemoDocuments by remember { mutableStateOf(false) }
@@ -1741,9 +1747,9 @@ private fun HomeScreen(onAppearanceChange: (ApplicationAppearance) -> Unit) {
                         }
                     }
                     showCertificates -> CertificateStudioScreen(onBack = { showCertificates = false; showSettingsMenu = true }, onOpenDigitalCertificates = { settingsDocumentEditor = "signed_pdf" })
-                    activeService == "Powiadomienia" -> LocalExpiryRemindersScreen(onBack = { activeService = null })
-                    activeService == "Ostatnie powiadomienia" -> RecentNotificationsScreen(onBack = { activeService = null })
-                    activeService == "Ustawienia powiadomień" -> LocalExpiryRemindersScreen(onBack = { activeService = null; showSettingsMenu = true })
+                    activeService == "Powiadomienia" -> LocalExpiryRemindersScreen(onBack = { activeService = null }, onOpenModule = { activeService = it.route })
+                    activeService == "Ostatnie powiadomienia" -> RecentNotificationsScreen(onBack = { activeService = null }, onOpenModule = { activeService = it.route })
+                    activeService == "Ustawienia powiadomień" -> LocalExpiryRemindersScreen(onBack = { activeService = null; showSettingsMenu = true }, onOpenModule = { activeService = it.route })
                     activeService == "Wiadomości" -> MailInboxScreen(onBack = { activeService = null })
                     activeService == "Ustawienia poczty" -> MailSettingsScreen(onBack = { activeService = null; showSettingsMenu = true })
                     activeService == "Korespondencja urzędowa" -> OfficialMailNotificationScreen(
@@ -2060,6 +2066,7 @@ private fun HomeScreen(onAppearanceChange: (ApplicationAppearance) -> Unit) {
                 selectedTab = selectedTab,
                 onSelect = {
                     // Nawigacja dolna zawsze wraca do wybranego ekranu głównego.
+                    if (selectedTab != it) tabTiming.begin()
                     selectedTab = it
                     activeService = null
                     showDemoDocuments = false

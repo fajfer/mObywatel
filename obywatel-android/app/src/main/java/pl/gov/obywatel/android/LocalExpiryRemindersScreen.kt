@@ -29,7 +29,10 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 @Composable
-internal fun LocalExpiryRemindersScreen(onBack: () -> Unit) {
+internal fun LocalExpiryRemindersScreen(
+    onBack: () -> Unit,
+    onOpenModule: ((DiagnosticModuleDestination) -> Unit)? = null
+) {
     val context = LocalContext.current
     var enabled by remember { mutableStateOf(LocalExpiryReminderScheduler.isEnabled(context)) }
     var entries by remember { mutableStateOf<List<LocalExpiryEntry>?>(null) }
@@ -67,7 +70,7 @@ internal fun LocalExpiryRemindersScreen(onBack: () -> Unit) {
     ) {
         TextButton(onClick = onBack) { Text("‹ Powrót") }
         Text("Terminy i powiadomienia", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        DiagnosticNotificationFeed()
+        DiagnosticNotificationFeed(onOpenModule = onOpenModule)
         CollapsibleGraphicSettingsSection("Historia powiadomień") { NotificationInboxPanel() }
         CollapsibleGraphicSettingsSection("Ustawienia powiadomień i przypomnień") {
         Text("Daty pochodzą z lokalnie zapisanych pól, nie z rejestrów wystawców. Lista nie potwierdza ważności ani autentyczności dokumentów.",
@@ -233,7 +236,10 @@ private fun NotificationInboxPanel() {
 
 /** Dashboard inbox: delivered entries only, without configuration or deletion actions. */
 @Composable
-internal fun RecentNotificationsScreen(onBack: () -> Unit) {
+internal fun RecentNotificationsScreen(
+    onBack: () -> Unit,
+    onOpenModule: ((DiagnosticModuleDestination) -> Unit)? = null
+) {
     val context = LocalContext.current
     var entries by remember { mutableStateOf<List<InboxEntry>?>(null) }
     var error by remember { mutableStateOf(false) }
@@ -258,7 +264,7 @@ internal fun RecentNotificationsScreen(onBack: () -> Unit) {
             TextButton(onClick = { refresh++ }) { Text("Odśwież") }
         }
         Text("Ostatnie powiadomienia", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        DiagnosticNotificationFeed()
+        DiagnosticNotificationFeed(onOpenModule = onOpenModule)
         if (error) Text("Nie udało się odczytać powiadomień.", color = MaterialTheme.colorScheme.error)
         else if (entries == null) Text("Odczytywanie…")
         else if (entries.orEmpty().isEmpty()) Text("Brak ostatnich powiadomień.")

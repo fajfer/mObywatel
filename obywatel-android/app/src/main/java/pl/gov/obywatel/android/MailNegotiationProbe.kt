@@ -48,13 +48,14 @@ internal fun probeMailNegotiation(
     require(host.matches(Regex("[A-Za-z0-9.-]{1,253}")) && host.contains("."))
     val port = if (outgoing) 465 else 993
     val protocol = if (outgoing) DiagnosticProtocol.SMTP_TLS else DiagnosticProtocol.IMAP_TLS
+    val operation = DiagnosticOperationIds.next()
     var started = System.nanoTime()
     fun elapsed() = ((System.nanoTime() - started) / 1_000_000L).coerceAtLeast(0)
     var stage = DiagnosticStage.TCP_CONNECT
     fun begin(next: DiagnosticStage) {
         stage = next
         started = System.nanoTime()
-        log.record(DiagnosticLevel.VERBOSE, DiagnosticComponent.MAIL, protocol, stage, DiagnosticOutcome.START, port = port)
+        log.record(DiagnosticLevel.VERBOSE, DiagnosticComponent.MAIL, protocol, stage, DiagnosticOutcome.START, port = port, operationId = operation)
     }
     begin(DiagnosticStage.TCP_CONNECT)
     try {
@@ -62,7 +63,7 @@ internal fun probeMailNegotiation(
             raw.connect(InetSocketAddress(host, port), 5_000)
             val tcpMillis = elapsed()
             log.record(DiagnosticLevel.DEBUG, DiagnosticComponent.MAIL, protocol, stage, DiagnosticOutcome.OK,
-                port = port, elapsedMillis = tcpMillis)
+                port = port, elapsedMillis = tcpMillis, operationId = operation)
             begin(DiagnosticStage.TLS_HANDSHAKE)
             raw.soTimeout = 5_000
             val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
@@ -75,7 +76,7 @@ internal fun probeMailNegotiation(
                 val summary = MailTlsSummary(mailTlsVersion(tls.session.protocol), mailCipherFamily(tls.session.cipherSuite))
                 val tlsMillis = elapsed()
                 log.record(DiagnosticLevel.DEBUG, DiagnosticComponent.MAIL, protocol, stage, DiagnosticOutcome.OK,
-                    port = port, elapsedMillis = tlsMillis, tls = summary)
+                    port = port, elapsedMillis = tlsMillis, tls = summary, operationId = operation)
                 begin(DiagnosticStage.CAPABILITY_DISCOVERY)
                 val wire = MailProbeWire(tls)
                 val capabilities = if (outgoing) {
@@ -91,17 +92,17 @@ internal fun probeMailNegotiation(
                 }
                 val capabilityMillis = elapsed()
                 log.record(DiagnosticLevel.DEBUG, DiagnosticComponent.MAIL, protocol, stage, DiagnosticOutcome.OK,
-                    port = port, elapsedMillis = capabilityMillis, mailCapabilities = capabilities)
+                    port = port, elapsedMillis = capabilityMillis, mailCapabilities = capabilities, operationId = operation)
                 return MailNegotiationResult(summary, capabilities, tcpMillis, tlsMillis, capabilityMillis)
             }
         }
     } catch (cancelled: java.util.concurrent.CancellationException) {
         log.record(DiagnosticLevel.DEBUG, DiagnosticComponent.MAIL, protocol, stage,
-            DiagnosticOutcome.CANCELLED, port = port, elapsedMillis = elapsed())
+            DiagnosticOutcome.CANCELLED, port = port, elapsedMillis = elapsed(), operationId = operation)
         throw cancelled
     } catch (failure: Exception) {
         log.record(DiagnosticLevel.ERROR, DiagnosticComponent.MAIL, protocol, stage,
-            DiagnosticOutcome.ERROR, port = port, elapsedMillis = elapsed(), error = diagnosticError(failure))
+            DiagnosticOutcome.ERROR, port = port, elapsedMillis = elapsed(), error = diagnosticError(failure), operationId = operation)
         throw MailProbeFailure(stage, failure)
     }
 }

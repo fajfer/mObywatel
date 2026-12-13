@@ -29,7 +29,7 @@ internal fun AppDiagnosticsPanel() {
     Column(Modifier.fillMaxWidth().padding(16.dp).testTag("app-diagnostics-panel"),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Rejestr diagnostyczny", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text("Rejestr lokalny bieżącej sesji. Maksymalnie 300 zdarzeń w rejestrze i osobno do ${state.notificationCapacity} DEBUG/ERROR w powiadomieniach; restart procesu usuwa historię. Bez haseł, tokenów, adresów, nazw serwerów, treści wiadomości i rozmów AI. Wybierz poziom i wykonaj operację w wybranym module.",
+        Text("Rejestr lokalny bieżącej sesji. Maksymalnie 300 zdarzeń w rejestrze i osobno do ${state.notificationCapacity} DEBUG/ERROR w powiadomieniach; restart procesu usuwa bieżący bufor. Bez haseł, tokenów, adresów, nazw serwerów, treści wiadomości i rozmów AI. Wybierz poziom i wykonaj operację w wybranym module.",
             style = MaterialTheme.typography.bodySmall)
         DiagnosticLevel.entries.forEach { level ->
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -50,6 +50,10 @@ internal fun AppDiagnosticsPanel() {
         }
         Text("Zmniejszenie pojemności usuwa najstarsze komunikaty. Nie wpływa na zwykłą skrzynkę.", style = MaterialTheme.typography.bodySmall)
         Text("CHATGPT: uruchomienie aplikacji, przekazanie do Androida i lokalna walidacja odpowiedzi. Wynik OK nie potwierdza sesji ani zdalnego wykonania.", style = MaterialTheme.typography.bodySmall)
+        DiagnosticSystemAlertSettings(state.level)
+        DiagnosticNetworkStatusPanel()
+        DiagnosticMemoryPanel()
+        DiagnosticHistoryPanel(state.level)
         ServiceConnectivityDiagnosticsPanel()
         Text("HTTPS: DNS / TCP / TLS / żądanie / odpowiedź. Numer operation łączy zdarzenia jednego wywołania HTTPS lub początek i wynik obserwowanego etapu. OK transportu nie potwierdza logowania ani poprawności danych.", style = MaterialTheme.typography.bodySmall)
         Text("Filtry widoku", style = MaterialTheme.typography.titleSmall)
@@ -87,6 +91,16 @@ internal fun AppDiagnosticsPanel() {
                     style = MaterialTheme.typography.bodySmall)
             }
             if (summaries.isEmpty()) Text("Brak danych do podsumowania.", style = MaterialTheme.typography.bodySmall)
+            val operationSummaries = remember(filtered) { summarizeDiagnosticOperations(filtered) }
+            Text("Grupy operacji według modułu i identyfikatora", style = MaterialTheme.typography.titleSmall)
+            Text("Grupy mogą zawierać jednocześnie OK, ERROR i CANCELLED. Sam START nie dowodzi trwania operacji. Filtry i limit bufora mogą ukryć część etapów.",
+                style = MaterialTheme.typography.bodySmall)
+            operationSummaries.forEach { item ->
+                Text("${item.component.name}: grupy ${item.groups} · z OK ${item.groupsWithOk} · z ERROR ${item.groupsWithError} · z CANCELLED ${item.groupsWithCancellation}",
+                    style = MaterialTheme.typography.bodySmall)
+                Text("Tylko START: ${item.startOnlyGroups} · zdarzenia bez identyfikatora: ${item.uncorrelatedEvents}",
+                    style = MaterialTheme.typography.bodySmall)
+            }
         }
         OutlinedButton(modifier = Modifier.fillMaxWidth(), enabled = state.events.isNotEmpty(), onClick = {
             clipboard.setText(AnnotatedString(log.report()))
@@ -95,14 +109,14 @@ internal fun AppDiagnosticsPanel() {
             clipboard.setText(AnnotatedString(diagnosticReport(filtered)))
         }) { Text("Kopiuj widoczne zdarzenia (${filtered.size})") }
         TextButton(enabled = state.events.isNotEmpty() || state.notificationEvents.isNotEmpty(), onClick = { log.clear() }) { Text("Wyczyść cały rejestr") }
-        Text("Czyszczenie usuwa również historię powiadomień diagnostycznych.", style = MaterialTheme.typography.bodySmall)
+        Text("Czyszczenie usuwa bieżące powiadomienia diagnostyczne. Zapisana historia ma oddzielną kontrolę.", style = MaterialTheme.typography.bodySmall)
         if (state.events.isEmpty()) Text("Brak zdarzeń. Wykonaj operację lub test w wybranym module.")
         else if (filtered.isEmpty()) Text("Brak zdarzeń spełniających filtry.")
         else {
             Text("Podgląd najnowszych 40 pasujących zdarzeń; kopiowanie widocznych obejmuje wszystkie wyniki filtra.",
                 style = MaterialTheme.typography.bodySmall)
             filtered.takeLast(40).asReversed().forEach { event ->
-                Text(event.reportLine(), style = MaterialTheme.typography.bodySmall,
+                Text(diagnosticLocalDisplayLine(event), style = MaterialTheme.typography.bodySmall,
                     color = if (event.level == DiagnosticLevel.ERROR) MaterialTheme.colorScheme.error
                         else MaterialTheme.colorScheme.onSurface)
             }

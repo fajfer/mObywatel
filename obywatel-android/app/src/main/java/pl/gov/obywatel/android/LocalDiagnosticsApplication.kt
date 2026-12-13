@@ -45,7 +45,7 @@ internal object DiagnosticLevelPreferences {
     }
 }
 
-/** Restore before activity or background work starts. Event history stays process-local. */
+/** Restore preferences before activity startup; optional history requires separate consent. */
 class LocalDiagnosticsApplication : Application() {
     private val diagnosticScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -61,6 +61,9 @@ class LocalDiagnosticsApplication : Application() {
         val restoredCapacity = DiagnosticLevelPreferences.readCapacity(prefs)
         AppDiagnostics.log.setNotificationCapacity(restoredCapacity)
         AppDiagnostics.log.setLevel(restored)
+        DiagnosticSystemAlerts.start(this, diagnosticScope, AppDiagnostics.log)
+        DiagnosticNetworkMonitor.start(this, diagnosticScope, AppDiagnostics.log)
+        DiagnosticHistoryRuntime.start(this, diagnosticScope, AppDiagnostics.log)
         diagnosticScope.launch {
             var persisted = restoredCapacity
             AppDiagnostics.log.state.map { it.notificationCapacity }.distinctUntilChanged().collect { value ->
