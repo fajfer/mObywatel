@@ -108,6 +108,8 @@ def process_file(file_path: Path, dry_run: bool = True) -> tuple[bool, str]:
     try:
         if file_path.name.lower().endswith(".bak"):
             return False, "Refusing to process a backup file"
+        if file_path.suffix.lower() in BINARY_EXTENSIONS:
+            return False, f"Skipping excluded extension: {file_path.suffix}"
         if file_path.is_symlink() or not file_path.is_file():
             return False, "Refusing to process non-regular file or symlink"
         with file_path.open("r", encoding="utf-8", newline="") as source_text:
