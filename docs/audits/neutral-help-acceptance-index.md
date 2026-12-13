@@ -20,7 +20,9 @@ odpowiadającą objawowi; nie trzeba wykonywać wszystkich naraz.
 | Przejście do obszaru głównego lub sekcji tematów | [Obszary strony w czytniku ekranu](neutral-help-screen-reader-landmarks-acceptance.md). |
 | Odczyt i aktywacja nazw odsyłaczy przez czytnik | [Lista odsyłaczy w czytniku ekranu](neutral-help-screen-reader-links-acceptance.md). |
 | Po obrocie ekranu lub w wąskim widoku | [Zmiana orientacji](neutral-help-rotation-acceptance.md) oraz [czytelność przy 320 pikselach CSS](neutral-help-reflow-acceptance.md). |
-| Trudność z rozpoznaniem fokusu lub stanu otwarcia | [Próba w wymuszonych kolorach](neutral-help-system-colors-acceptance.md) oraz [zmiana motywu podczas pracy](neutral-help-live-color-scheme-acceptance.md). |
+| Zmiana czcionki lub odstępów, bez zmiany szerokości | [Większa domyślna czcionka](neutral-help-default-font-size-acceptance.md) i [większe odstępy tekstu](neutral-help-text-spacing-acceptance.md). |
+| Rozróżnienie otwartego tematu, wskazania myszą i fokusu klawiatury | [Trzy odrębne wskazania](neutral-help-hover-versus-focus-acceptance.md). |
+| Trudność z widocznością fokusu po zmianie ustawień kolorów | [Wymuszone kolory](neutral-help-system-colors-acceptance.md), [preferowany większy kontrast](neutral-help-preferred-contrast-acceptance.md) oraz [zmiana motywu podczas pracy](neutral-help-live-color-scheme-acceptance.md). |
 
 Zapisz wersję przeglądarki, rodzaj wejścia (klawiatura, dotyk lub czytnik),
 stan tematów przed i po próbie oraz miejsce fokusu. Przesunięcie strony
