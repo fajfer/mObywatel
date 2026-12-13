@@ -8,6 +8,8 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.withContext
 import pl.gov.obywatel.android.DiagnosticComponent
@@ -34,12 +36,14 @@ internal suspend fun TtsEngine.renderWavePreview(
                 var sampleRate = 0
                 var channels = 0
                 val segments = observeCommunication(DiagnosticComponent.TTS, DiagnosticProtocol.LOCAL, DiagnosticStage.TTS_SEGMENT) {
-                    TtsTextSegmenter.segment(text).also {
-                        require(it.isNotEmpty()) { "Dokument nie zawiera tekstu do odczytu." }
+                    TtsTextSegmenter.segmentSequence(text).iterator().also {
+                        require(it.hasNext()) { "Dokument nie zawiera tekstu do odczytu." }
                     }
                 }
                 observeCommunication(DiagnosticComponent.TTS, DiagnosticProtocol.LOCAL, DiagnosticStage.TTS_SYNTHESIZE) {
-                for (segment in segments) {
+                while (segments.hasNext()) {
+                    currentCoroutineContext().ensureActive()
+                    val segment = segments.next()
                     var previous: Long? = null
                     synthesize(segment.text, options).collect { chunk ->
                         val last = previous
