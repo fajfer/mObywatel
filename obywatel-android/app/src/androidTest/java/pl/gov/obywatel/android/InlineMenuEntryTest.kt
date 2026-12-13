@@ -4,6 +4,9 @@ package pl.gov.obywatel.android
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Button
+import androidx.compose.runtime.mutableStateOf
+import org.junit.Assert.assertEquals
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -31,6 +34,58 @@ class InlineMenuEntryTest {
         composeRule.onNodeWithTag("inline-a").performClick()
         composeRule.onNodeWithText("Treść A").assertDoesNotExist()
         composeRule.onNodeWithText("Treść B").assertIsDisplayed()
+    }
+
+    @Test fun controlledEntryUsesParentStateAndReportsRequestedChanges() {
+        val expanded = mutableStateOf(false)
+        val requests = mutableListOf<Boolean>()
+        composeRule.setContent {
+            MaterialTheme {
+                InlineMenuEntry("A", "Opis", "inline-controlled",
+                    expandedState = expanded.value,
+                    onExpandedChange = { requests.add(it) }) { Text("Treść kontrolowana") }
+            }
+        }
+        composeRule.onNodeWithTag("inline-controlled").performClick()
+        composeRule.onNodeWithText("Treść kontrolowana").assertDoesNotExist()
+        composeRule.runOnIdle {
+            assertEquals(listOf(true), requests)
+            expanded.value = true
+        }
+        composeRule.onNodeWithText("Treść kontrolowana").assertIsDisplayed()
+        composeRule.onNodeWithTag("inline-controlled").performClick()
+        composeRule.onNodeWithText("Treść kontrolowana").assertIsDisplayed()
+        composeRule.runOnIdle {
+            assertEquals(listOf(true, false), requests)
+            expanded.value = false
+        }
+        composeRule.onNodeWithText("Treść kontrolowana").assertDoesNotExist()
+    }
+
+    @Test fun disabledExpandedEntryRejectsChildCollapseUntilOperationEnds() {
+        val enabled = mutableStateOf(false)
+        val expanded = mutableStateOf(true)
+        val requests = mutableListOf<Boolean>()
+        composeRule.setContent {
+            MaterialTheme {
+                InlineMenuEntry("A", "Opis", "inline-busy",
+                    expandedState = expanded.value, enabled = enabled.value,
+                    onExpandedChange = { requests.add(it); expanded.value = it }) { collapse ->
+                    Button(onClick = collapse) { Text("Zamknij formularz") }
+                }
+            }
+        }
+        composeRule.onNodeWithTag("inline-busy").assertIsNotEnabled()
+        composeRule.onNodeWithText("Zamknij formularz").performClick()
+        composeRule.onNodeWithText("Zamknij formularz").assertIsDisplayed()
+        composeRule.runOnIdle {
+            assertEquals(emptyList<Boolean>(), requests)
+            enabled.value = true
+        }
+        composeRule.onNodeWithTag("inline-busy").assertIsEnabled()
+        composeRule.onNodeWithText("Zamknij formularz").performClick()
+        composeRule.onNodeWithText("Zamknij formularz").assertDoesNotExist()
+        composeRule.runOnIdle { assertEquals(listOf(false), requests) }
     }
 
     @Test fun qrMenuOffersExpandBeforeCreatingOrScanning() {
