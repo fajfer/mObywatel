@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -123,9 +124,13 @@ internal fun NextcloudTablesPanel(account: NextcloudAccount) {
                 sortColumn = selected
                 if (selected == null) descending = false
             }
-            Row {
-                Checkbox(checked = descending, onCheckedChange = { descending = it }, enabled = sortColumn != null)
-                Text("Malejąco", modifier = Modifier.padding(top = 12.dp))
+            NextcloudDescendingOption(descending, enabled = sortColumn != null) { descending = it }
+            if (rowQuery.isNotEmpty() || sortColumn != null || descending) {
+                TextButton(onClick = {
+                    rowQuery = ""
+                    sortColumn = null
+                    descending = false
+                }) { Text("Wyczyść filtr i sortowanie") }
             }
         }
         CollapsibleGraphicSettingsSection("Wiersze") {
@@ -262,5 +267,21 @@ internal fun NextcloudSortOptions(
                 Text(label, modifier = Modifier.padding(start = 12.dp))
             }
         }
+    }
+}
+
+
+/** Keep one labelled accessibility target for the entire sort-direction row. */
+@Composable
+internal fun NextcloudDescendingOption(checked: Boolean, enabled: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onCheckedChange)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
+        Text("Malejąco", modifier = Modifier.padding(start = 12.dp),
+            color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
     }
 }
