@@ -154,9 +154,13 @@ object TtsProsodyAnalyzer {
                 continue
             }
 
-            val phrase = text.substring(cursor, end)
+            // Keep layout whitespace out of synthesis units without losing
+            // the original normalized text or its half-open source ranges.
+            var spokenEnd = end
+            while (spokenEnd > cursor && text[spokenEnd - 1].isWhitespace()) spokenEnd--
+            val phrase = text.substring(cursor, spokenEnd)
             if (phrase.isNotBlank()) {
-                val sourceRange = normalized.sourceRangeForOutput(cursor, end)
+                val sourceRange = normalized.sourceRangeForOutput(cursor, spokenEnd)
                 val questionRising = isYesNoQuestion(phrase)
                 val important = importancePattern.containsMatchIn(phrase) ||
                     (profile == TtsProsodyProfile.MEDICAL && medicalValuePattern.containsMatchIn(phrase)) ||
@@ -187,7 +191,7 @@ object TtsProsodyAnalyzer {
                     index = segments.size,
                     text = phrase,
                     outputStartUtf16 = cursor,
-                    outputEndUtf16 = end,
+                    outputEndUtf16 = spokenEnd,
                     sourceStartUtf16 = sourceRange.first,
                     sourceEndUtf16 = sourceRange.last + 1,
                     rate = rate,
@@ -282,6 +286,10 @@ object TtsProsodyAnalyzer {
                     if (text.getOrNull(cursor) == '\n') cursor++
                 }
                 '\n' -> cursor++
+                ' ', '\t' -> {
+                    cursor++
+                    continue
+                }
                 else -> break
             }
             count++
