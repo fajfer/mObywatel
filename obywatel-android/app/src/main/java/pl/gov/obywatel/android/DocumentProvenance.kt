@@ -8,8 +8,8 @@ package pl.gov.obywatel.android
  * evidence of issuer authentication.
  */
 internal enum class DocumentOrigin(val label: String) {
-    LOCAL_PRIVATE("Dokument obywatelski — oświadczenie"),
+    LOCAL_PRIVATE("Oświadczenie"),
    LOCAL_ORGANISATIONAL("Oświadczenie"),
-   IMPORTED_UNVERIFIED("Dokument ze źródła zewnętrznego"),
-   UNKNOWN("Pochodzenie nieustalone")
+   IMPORTED_UNVERIFIED("Oświadczenie"),
+   UNKNOWN("Oświadczenie")
 }
