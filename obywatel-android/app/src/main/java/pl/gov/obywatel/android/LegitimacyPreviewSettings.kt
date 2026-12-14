@@ -2652,7 +2652,7 @@ internal fun UnifiedCredentialCard(
                     false -> Color(0xFFFF6B6B)
                     null -> Color(0xFFFFC857)
                 }
-                val statusLabel = DocumentProvenance.localValidityLabel(validity)
+                val statusLabel = localPreviewValidityLabel(validity)
                 Row(
                     Modifier.align(Alignment.BottomStart)
                         .fillMaxWidth()
@@ -2700,7 +2700,7 @@ internal fun UnifiedCredentialCard(
             }
         }
         Text(
-            DEFAULT_PREVIEW_BOTTOM_CAPTION,
+            "Podgląd lokalny — nie stanowi dokumentu urzędowego.",
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
             color = MaterialTheme.colorScheme.onSurface,
             style = MaterialTheme.typography.bodySmall,
@@ -2902,9 +2902,15 @@ private fun CredentialRoundAction(
     }
 }
 
+private fun localPreviewValidityLabel(valid: Boolean?): String = when (valid) {
+    true -> "Podgląd lokalny: data ważności nie upłynęła"
+    false -> "Podgląd lokalny: data ważności upłynęła"
+    null -> "Podgląd lokalny: brak danych o ważności"
+}
+
 @Composable
 internal fun CredentialValidityTile(valid: Boolean?) {
-    val label = DocumentProvenance.localValidityLabel(valid)
+    val label = localPreviewValidityLabel(valid)
     val tint = when (valid) {
         true -> Color(0xFF238548)
         false -> Color(0xFFB3261E)
@@ -4019,7 +4025,9 @@ internal fun CredentialAppearanceDefaultsScreen(onBack: () -> Unit, embedded: Bo
             fontWeight = FontWeight.Bold)
         Text("Wspólne ustawienia wyglądu dotyczą wszystkich legitymacji. Tutaj ustawiasz orientację, rozmieszczenie i kolejność warstw, widoczność, rozmiar, obrót, typografię oraz wspólne grafiki: godło, flagę, logo i tło. Każdy element można rozwinąć do edycji albo usunąć; nowe warstwy dodajesz przyciskiem Dodaj element graficzny.",
             style = MaterialTheme.typography.bodySmall)
-        CollapsibleGraphicSettingsSection("Napisy nad i pod legitymacją") { LocalPreviewCaptionsEditor() }
+        CollapsibleGraphicSettingsSection("Informacja o pochodzeniu podglądu") {
+            Text("Podgląd lokalny — nie stanowi dokumentu urzędowego.", style = MaterialTheme.typography.bodySmall)
+        }
         CredentialAppearancePreset(GLOBAL_LEGITIMACY_APPEARANCE_KEY, "Ustawienia wyglądu wszystkich legitymacji")
     }
 }
