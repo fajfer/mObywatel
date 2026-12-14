@@ -140,7 +140,7 @@ internal fun AiReadingPlanPreview(
         }
     }
 
-    Text("Działa lokalne przygotowanie tekstu. Odtwarzanie głosu i silnik TTS nie są jeszcze podłączone.",
+    Text("Przygotowanie tekstu działa lokalnie. Odczyt systemowym głosem Androida jest opcjonalny; własny silnik TTS nie jest jeszcze podłączony.",
         style = MaterialTheme.typography.bodySmall)
     OutlinedTextField(source, {
         val bounded = limitReadingInput(it)
@@ -186,6 +186,7 @@ internal fun AiReadingPlanPreview(
         if (result.normalization.text.isNotBlank()) {
             Text("Tekst po normalizacji", fontWeight = FontWeight.Bold)
             androidx.compose.foundation.text.selection.SelectionContainer { Text(result.normalization.text) }
+            key(result) { SystemReadingPlayback(result.normalization.text) }
         }
     }
 }

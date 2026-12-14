@@ -28,6 +28,12 @@ internal suspend fun TtsEngine.renderWavePreview(
     var pending: File? = null
     try {
         return withContext(Dispatchers.IO) {
+            val segments = observeCommunication(DiagnosticComponent.TTS, DiagnosticProtocol.LOCAL, DiagnosticStage.TTS_SEGMENT) {
+                TtsTextSegmenter.segmentSequence(text).iterator().also {
+                    require(it.hasNext()) { "Dokument nie zawiera tekstu do odczytu." }
+                }
+            }
+            currentCoroutineContext().ensureActive()
             val file = File.createTempFile("tts-", ".wav", cacheDirectory)
             pending = file
             RandomAccessFile(file, "rw").use { out ->
@@ -35,17 +41,13 @@ internal suspend fun TtsEngine.renderWavePreview(
                 var bytes = 0
                 var sampleRate = 0
                 var channels = 0
-                val segments = observeCommunication(DiagnosticComponent.TTS, DiagnosticProtocol.LOCAL, DiagnosticStage.TTS_SEGMENT) {
-                    TtsTextSegmenter.segmentSequence(text).iterator().also {
-                        require(it.hasNext()) { "Dokument nie zawiera tekstu do odczytu." }
-                    }
-                }
                 observeCommunication(DiagnosticComponent.TTS, DiagnosticProtocol.LOCAL, DiagnosticStage.TTS_SYNTHESIZE) {
                 while (segments.hasNext()) {
                     currentCoroutineContext().ensureActive()
                     val segment = segments.next()
                     var previous: Long? = null
                     synthesize(segment.text, options).collect { chunk ->
+                        currentCoroutineContext().ensureActive()
                         val last = previous
                         if (last != null) require(chunk.sequence > last && chunk.sequence - last == 1L)
                         if (bytes == 0) {
@@ -63,6 +65,7 @@ internal suspend fun TtsEngine.renderWavePreview(
                 }
                 }
                 observeCommunication(DiagnosticComponent.TTS, DiagnosticProtocol.LOCAL, DiagnosticStage.TTS_WAVE_WRITE) {
+                currentCoroutineContext().ensureActive()
                 val frameBytes = channels * TtsPcmChunk.BYTES_PER_SAMPLE
                 val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
                     put("RIFF".toByteArray(Charsets.US_ASCII))
